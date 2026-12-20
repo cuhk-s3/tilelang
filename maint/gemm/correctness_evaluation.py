@@ -64,8 +64,6 @@ def _compile_and_check(
         out_idx=[2],
         pass_configs={
             tilelang.PassConfigKey.TL_DISABLE_TMA_LOWER: True,
-            tilelang.PassConfigKey.TL_DISABLE_WARP_SPECIALIZED: True,
-            # tilelang.PassConfigKey.TIR_USE_ASYNC_COPY: False,
         },
     )
 

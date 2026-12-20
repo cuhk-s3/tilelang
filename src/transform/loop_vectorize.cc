@@ -1485,8 +1485,7 @@ int MaxVectorLoadBits(const Target &target, bool global_only_access) {
   if (auto max_bits = target->GetAttr<Integer>("max_vector_bits")) {
     return static_cast<int>(max_bits.value()->value);
   }
-  if (TargetSupportVectorize256(target) && !tl_config::Vectorize256Disabled() &&
-      global_only_access) {
+  if (TargetSupportVectorize256(target) && global_only_access) {
     return 256;
   }
   return 128;

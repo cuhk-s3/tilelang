@@ -143,7 +143,6 @@ def run_sliced_operand(M, N, K, block_M, block_N, block_K, dtype, split, operand
             _matmul_sliced(M, N, K, block_M, block_N, block_K, dtype, split, operand, transposed, sliced),
             out_idx=[2],
             target="cuda",
-            pass_configs={tilelang.PassConfigKey.TL_DISABLE_WARP_SPECIALIZED: True},
         )
         outputs[sliced] = kernel(a, b).float()
 

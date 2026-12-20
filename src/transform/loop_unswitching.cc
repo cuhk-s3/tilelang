@@ -520,9 +520,6 @@ public:
  */
 class LoopUnswitcher : public StmtExprMutator {
 public:
-  explicit LoopUnswitcher(bool allow_non_trivial_else)
-      : allow_non_trivial_else_(allow_non_trivial_else) {}
-
   std::unordered_set<const VarNode *> thread_idx_vars_in_scope_;
 
   Stmt VisitStmt_(const ForNode *op) final {
@@ -595,7 +592,7 @@ public:
     // This keeps the canonical optimization `for: if(cond) {S}` ->
     // `if(cond){for:S}` while avoiding duplicating non-trivial loop bodies into
     // two versions.
-    if (!allow_non_trivial_else_ && !IsSideEffectFreeStmt(else_body)) {
+    if (!IsSideEffectFreeStmt(else_body)) {
       result = For(op->loop_var, op->min, op->extent, op->kind, body,
                    op->thread_binding, op->annotations, op->step, op->span);
       if (pushed_thread_idx) {
@@ -628,15 +625,12 @@ public:
     }
     return result;
   }
-
-private:
-  bool allow_non_trivial_else_{false};
 };
 
 // --- Public API ---
 
-Stmt ApplyLoopUnswitching(Stmt stmt, bool allow_non_trivial_else) {
-  Stmt ret = LoopUnswitcher(allow_non_trivial_else)(stmt);
+Stmt ApplyLoopUnswitching(Stmt stmt) {
+  Stmt ret = LoopUnswitcher()(stmt);
   if (!ret.same_as(stmt)) {
     // Unswitching duplicates definitions into mutually exclusive branches.
     // Freshen their Var identities before returning SSA IR.
@@ -654,11 +648,7 @@ tvm::transform::Pass LoopUnswitching() {
     if (disable_loop_unswitching) {
       return f;
     }
-    bool allow_non_trivial_else =
-        ctx->GetConfig<Bool>(kLoopUnswitchingAllowNonTrivialElse, Bool(false))
-            .value();
-    f.CopyOnWrite()->body =
-        ApplyLoopUnswitching(f->body, allow_non_trivial_else);
+    f.CopyOnWrite()->body = ApplyLoopUnswitching(f->body);
     return f;
   };
   return CreatePrimFuncPass(pass_func, 0, "tl.LoopUnswitching", {});

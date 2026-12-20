@@ -17,8 +17,6 @@ import tilelang
 import tilelang.language as T
 import tilelang.testing
 
-PASS_CONFIGS = {tilelang.PassConfigKey.TL_DISABLE_WARP_SPECIALIZED: True}
-
 # (name, logical shape, forward map to [datapath, column], threads)
 # The layout in CuTe spelling is given alongside each case.
 LAYOUT_CASES = [
@@ -313,7 +311,7 @@ def _make_shared_allocation_roundtrip_kernel(wide_cols, narrow_cols):
 
 
 def _run_roundtrip(kernel_func, shape):
-    kernel = tilelang.compile(kernel_func, target="cuda", pass_configs=PASS_CONFIGS)
+    kernel = tilelang.compile(kernel_func, target="cuda")
     source = kernel.get_kernel_source()
     assert "tcgen05_st_" in source and "tcgen05_ld_" in source
     a = torch.randn(*shape, device="cuda", dtype=torch.float32)
@@ -360,7 +358,6 @@ def test_tmem_copy_roundtrip_16bit(name, shape, forward, modifier):
     kernel = tilelang.compile(
         _make_16bit_roundtrip_kernel(shape, forward, T.bfloat16),
         target="cuda",
-        pass_configs=PASS_CONFIGS,
     )
     source = kernel.get_kernel_source()
     ld_line = next(line for line in source.splitlines() if "tcgen05_ld_" in line)
@@ -438,7 +435,6 @@ def test_widening_view_of_interleaved_layout_is_rejected():
         tilelang.compile(
             _make_widening_view_of_interleaved_layout_kernel(),
             target="cuda",
-            pass_configs=PASS_CONFIGS,
         )
 
 
@@ -451,7 +447,6 @@ def test_tmem_copy_16bit_multi_segment(split_store):
     kernel = tilelang.compile(
         _make_16bit_split_kernel(shape, T.bfloat16, nsplit=3, split_store=split_store),
         target="cuda",
-        pass_configs=PASS_CONFIGS,
     )
     source = kernel.get_kernel_source()
     # The whole-buffer side must be one multi-segment call (48 b32 columns).
@@ -470,7 +465,6 @@ def test_tmem_copy_roundtrip_across_a_shared_allocation():
     kernel = tilelang.compile(
         _make_shared_allocation_roundtrip_kernel(wide_cols, narrow_cols),
         target="cuda",
-        pass_configs=PASS_CONFIGS,
     )
     source = kernel.get_kernel_source()
     # 96 + 32 columns round up to the same 128 the wide buffer needs alone, so

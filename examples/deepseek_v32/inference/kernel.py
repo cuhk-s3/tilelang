@@ -5,10 +5,6 @@ from typing import Tuple, Optional
 
 tilelang.set_log_level("WARNING")
 
-pass_configs = {
-    tilelang.PassConfigKey.TL_DISABLE_WARP_SPECIALIZED: True,
-}
-
 FP8 = T.float8_e4m3fn
 BF16 = T.bfloat16
 FP32 = T.float32
@@ -30,7 +26,7 @@ def fast_round_scale(amax, fp8_max_inv):
     return fast_pow2(fast_log2_ceil(amax * fp8_max_inv))
 
 
-@tilelang.jit(pass_configs=pass_configs)
+@tilelang.jit
 def act_quant_kernel(N, in_dtype=BF16, out_dtype=FP8, scale_dtype=FP32, round_scale=False):
     M = T.dynamic("M")
     fp8_min = -448.0
@@ -104,7 +100,7 @@ def act_quant(x: torch.Tensor,
     return y, s
 
 
-@tilelang.jit(pass_configs=pass_configs)
+@tilelang.jit
 def fp8_gemm_kernel(N, K, out_dtype=BF16, accum_dtype=T.float32):
     assert out_dtype in [BF16, T.float32]
 
@@ -188,7 +184,7 @@ def fp8_gemm(a: torch.Tensor, a_s: torch.Tensor, b: torch.Tensor,
     return c
 
 
-@tilelang.jit(out_idx=[4], pass_configs=pass_configs)
+@tilelang.jit(out_idx=[4])
 def fp8_index_kernel(h: int, d: int):
     b = T.dynamic("b")
     m = T.dynamic("m")

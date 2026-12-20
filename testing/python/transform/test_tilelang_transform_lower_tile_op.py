@@ -81,12 +81,11 @@ def test_lower_tile_op_respects_copy_annotation_for_explicit_async_copy():
 
 
 @tilelang.testing.requires_cuda
-@pytest.mark.parametrize("enable_let_inline", [False, True])
 @pytest.mark.parametrize(
     "cols,vector_size,dtype",
     [(1024, 8, "bfloat16"), (1024, 4, "bfloat16"), (1024, 4, "float32"), (3072, 8, "bfloat16")],
 )
-def test_lower_tile_op_async_copy_with_partitioned_layout(cols, vector_size, dtype, enable_let_inline):
+def test_lower_tile_op_async_copy_with_partitioned_layout(cols, vector_size, dtype):
     """Simplify inverse-layout indices enough to prove cp.async contiguity."""
     target = tvm.target.Target({"kind": "cuda", "arch": "sm_80"})
     layout = T.Fragment(
@@ -106,8 +105,7 @@ def test_lower_tile_op_async_copy_with_partitioned_layout(cols, vector_size, dty
             T.sync_threads()
             T.copy(shared, B)
 
-    config = {tl.PassConfigKey.TL_SIMPLIFY: {tl.PassConfigKey.TL_SIMPLIFY_ENABLE_LET_INLINE: enable_let_inline}}
-    with target, tvm.transform.PassContext(config=config):
+    with target:
         mod = tvm.IRModule.from_expr(main)
         mod = tvm.tirx.transform.BindTarget(target)(mod)
         mod = tl.transform.MaterializeKernelLaunch()(mod)
@@ -385,8 +383,7 @@ def test_lower_tile_op_parallel_let_indices(target_kind, rows, cols, threads, th
                     idx = offset + j + 4
                     B[idx] = B[idx] + 5
 
-    config = {tl.PassConfigKey.TL_SIMPLIFY: {tl.PassConfigKey.TL_SIMPLIFY_ENABLE_LET_INLINE: False}}
-    with target, tvm.transform.PassContext(config=config):
+    with target:
         mod = tvm.IRModule.from_expr(main)
         mod = tvm.tirx.transform.BindTarget(target)(mod)
         mod = tl.transform.MaterializeKernelLaunch()(mod)

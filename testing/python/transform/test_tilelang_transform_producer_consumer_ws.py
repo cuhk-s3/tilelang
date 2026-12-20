@@ -399,9 +399,8 @@ def _count_device_bound_copy_annotations(func):
 
 
 def _compile_grouped_gemm_ws(batch_sizes=(63, 77), K=128, N=128, block_M=64, block_N=64, block_K=32):
-    pass_configs = {tilelang.PassConfigKey.TL_DISABLE_WARP_SPECIALIZED: False}
     func = grouped_gemm_padded_pipelined(batch_sizes, K, N, block_M, block_N, block_K)
-    kernel = _compile_tvm_ffi(func, pass_configs, out_idx=[2])
+    kernel = _compile_tvm_ffi(func, out_idx=[2])
     return kernel, batch_sizes
 
 
@@ -595,27 +594,14 @@ def test_tiled_ws_dual_gemm_shared_accumulator_correctness():
 
 @tilelang.testing.requires_cuda
 @tilelang.testing.requires_cuda_compute_version(9, 0)
-def test_tiled_ws_dual_gemm_shared_accumulator_disable_wgmma():
-    """Same dual-GEMM-into-one-accumulator pattern, with WGMMA disabled.
-
-    #2547 showed the crash was gated purely by warp specialization, not by
-    WGMMA instruction selection: `tl.disable_wgmma=True` (WS still on) hit
-    the identical thread_range conflict on an MMA-shaped fragment, so this
-    is not an "accumulator unsupported" guard but a thread-range bookkeeping
-    defect in the WS pass itself.
-    """
+def test_tiled_ws_dual_gemm_shared_accumulator_mma():
+    """Exercise the MMA path with an M tile too small for Hopper WGMMA."""
     import torch
 
     M, N, K0, K1 = 64, 64, 64, 128
-    block_M, block_N, block_K = 64, 64, 64
+    block_M, block_N, block_K = 32, 64, 64
     func = dual_gemm_shared_accumulator(M, N, K0, K1, block_M, block_N, block_K, num_stages=2)
-    target = determine_target()
-    kernel = tilelang.compile(
-        func,
-        target=target,
-        out_idx=[4],
-        pass_configs={tilelang.PassConfigKey.TL_DISABLE_WGMMA: True},
-    )
+    kernel = tilelang.compile(func, target=determine_target(), out_idx=[4])
 
     A0 = torch.randn(M, K0, dtype=torch.float16, device="cuda")
     B0 = torch.randn(K0, N, dtype=torch.float16, device="cuda")
@@ -627,13 +613,12 @@ def test_tiled_ws_dual_gemm_shared_accumulator_disable_wgmma():
     torch.testing.assert_close(C.float(), ref, rtol=1e-2, atol=1e-2)
 
 
-def _compile_tvm_ffi(func, pass_configs=None, **kwargs):
+def _compile_tvm_ffi(func, **kwargs):
     with tilelang.testing.without_kernel_cache():
         return tilelang.compile(
             func,
             target="cuda",
             execution_backend="tvm_ffi",
-            pass_configs=pass_configs or {},
             **kwargs,
         )
 
@@ -671,8 +656,7 @@ def test_tiled_ws_swizzled_layout_allows_ws():
                 T.gemm(A_shared, B_shared, C_local)
             T.copy(C_local, C[by * block_M, bx * block_N])
 
-    pass_configs = {tilelang.PassConfigKey.TL_DISABLE_WARP_SPECIALIZED: False}
-    kernel = _compile_tvm_ffi(gemm_swizzled, pass_configs, out_idx=[2])
+    kernel = _compile_tvm_ffi(gemm_swizzled, out_idx=[2])
     src = kernel.get_kernel_source()
 
     # WS should be applied: launch bounds should include producer warp group
@@ -720,8 +704,7 @@ def test_tiled_ws_incompatible_layout_blocks_ws():
                 T.copy(x[pid_m * block_m, 0], x_shared)
                 T.copy(x_shared, y[pid_m * block_m, 0])
 
-    pass_configs = {tilelang.PassConfigKey.TL_DISABLE_WARP_SPECIALIZED: False}
-    kernel = _compile_tvm_ffi(copy_with_padded_layout, pass_configs, out_idx=[1])
+    kernel = _compile_tvm_ffi(copy_with_padded_layout, out_idx=[1])
     src = kernel.get_kernel_source()
 
     # WS should NOT be applied: no producer/consumer split
@@ -733,8 +716,7 @@ def test_tiled_ws_incompatible_layout_blocks_ws():
 def test_tiled_ws_sinks_preloop_tma_waits_into_consumer():
     """Pre-loop TMA loads should not emit immediate waits in the common prelude."""
 
-    pass_configs = {tilelang.PassConfigKey.TL_DISABLE_WARP_SPECIALIZED: False}
-    kernel = _compile_tvm_ffi(prelude_tma_wait_sink(), pass_configs, out_idx=[3])
+    kernel = _compile_tvm_ffi(prelude_tma_wait_sink(), out_idx=[3])
     src = kernel.get_kernel_source()
 
     k_load = src.find("tl::tma_load(K_in_desc")
@@ -775,8 +757,7 @@ def test_tiled_ws_explicit_cp_async_wait_precedes_first_consumer_read():
 def test_tiled_ws_keeps_preloop_tma_scalar_bind_shared():
     """Scalar binds used by common pre-loop TMA copies must stay before WS."""
 
-    pass_configs = {tilelang.PassConfigKey.TL_DISABLE_WARP_SPECIALIZED: False}
-    kernel = _compile_tvm_ffi(prelude_tma_bound_index(), pass_configs, out_idx=[3])
+    kernel = _compile_tvm_ffi(prelude_tma_bound_index(), out_idx=[3])
     src = kernel.get_kernel_source()
 
     start_bind = _find_after(src, "int start =")
@@ -920,7 +901,7 @@ if __name__ == "__main__":
     test_tiled_ws_correctness()
     test_tiled_ws_stage3()
     test_tiled_ws_dual_gemm_shared_accumulator_correctness()
-    test_tiled_ws_dual_gemm_shared_accumulator_disable_wgmma()
+    test_tiled_ws_dual_gemm_shared_accumulator_mma()
     test_tiled_ws_swizzled_layout_allows_ws()
     test_tiled_ws_incompatible_layout_blocks_ws()
     test_tiled_ws_sinks_preloop_tma_waits_into_consumer()

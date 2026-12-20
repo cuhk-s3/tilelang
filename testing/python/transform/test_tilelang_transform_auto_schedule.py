@@ -28,10 +28,8 @@ def _prepare(func):
     return mod
 
 
-def _auto_warp_specialization(mod, scheduler="role_based"):
-    """Apply AutoWarpSpecialization with the scheduler opted in via pass config."""
-    with tvm.transform.PassContext(config={"tl.enable_auto_warp_specialization": scheduler}):
-        return tilelang.cuda.transform.AutoWarpSpecialization()(mod)
+def _auto_warp_specialization(mod):
+    return tilelang.cuda.transform.AutoWarpSpecialization()(mod)
 
 
 def _schedule(func):
@@ -746,7 +744,6 @@ def test_rmw_accumulator_numerical():
         _rmw_accumulator_kernel(),
         target="cuda",
         out_idx=[3],
-        pass_configs={"tl.enable_auto_warp_specialization": "role_based"},
     )
     a = torch.randn((4, 128, 64), device="cuda", dtype=torch.float16)
     b = torch.randn((4, 64, 64), device="cuda", dtype=torch.float16)
@@ -886,7 +883,6 @@ def test_post_loop_read_numerical():
         _post_loop_read_kernel(),
         target="cuda",
         out_idx=[1, 2],
-        pass_configs={"tl.enable_auto_warp_specialization": "role_based"},
     )
     a = torch.randn((2, 4, 64, 64), device="cuda", dtype=torch.float16)
     b, c = kernel(a)
@@ -895,13 +891,10 @@ def test_post_loop_read_numerical():
 
 
 @tilelang.testing.requires_cuda
-def test_pipeline_opt_in_runs_automatic_ws():
+def test_pipeline_runs_automatic_ws():
     func = _local_accumulator_gemm().with_attr("global_symbol", "main")
     mod = tvm.IRModule.from_expr(func)
-    with (
-        _TARGET,
-        tvm.transform.PassContext(config={"tl.enable_auto_warp_specialization": "role_based"}),
-    ):
+    with _TARGET:
         out = tilelang.cuda.pipeline.CUDAPassPipelineBodyPrologue(mod, _TARGET)["main"]
 
     script = str(out)
@@ -993,7 +986,6 @@ def test_while_scope_numerical():
         _persistent_while_kernel(),
         target="cuda",
         out_idx=[1],
-        pass_configs={"tl.enable_auto_warp_specialization": "role_based"},
     )
     a = torch.randn((2, 64, 64), device="cuda", dtype=torch.float16)
     torch.testing.assert_close(kernel(a), a)
@@ -1005,7 +997,6 @@ def test_pipelined_load_numerical():
         _pipelined_load_kernel(),
         target="cuda",
         out_idx=[1],
-        pass_configs={"tl.enable_auto_warp_specialization": "role_based"},
     )
     a = torch.randn((4, 64, 64), device="cuda", dtype=torch.float16)
     torch.testing.assert_close(kernel(a), a)
@@ -1017,7 +1008,6 @@ def test_two_cycles_numerical():
         _two_cycle_kernel(),
         target="cuda",
         out_idx=[1],
-        pass_configs={"tl.enable_auto_warp_specialization": "role_based"},
     )
     a = torch.randn((2, 64, 64), device="cuda", dtype=torch.float16)
     torch.testing.assert_close(kernel(a), a)
@@ -1029,7 +1019,6 @@ def test_gather_bind_numerical():
         _gather_kernel(worker_uses_index=True),
         target="cuda",
         out_idx=[2],
-        pass_configs={"tl.enable_auto_warp_specialization": "role_based"},
     )
     indices = torch.tensor([5, 2, 7, 0], device="cuda", dtype=torch.int32)
     a = torch.randn((8, 64, 64), device="cuda", dtype=torch.float16)
@@ -1045,7 +1034,6 @@ def test_local_chain_numerical():
         _local_chain_kernel(),
         target="cuda",
         out_idx=[1],
-        pass_configs={"tl.enable_auto_warp_specialization": "role_based"},
     )
     a = torch.randn((4, 64, 64), device="cuda", dtype=torch.float16)
     expected = torch.stack([a[k * 2 % 4] for k in range(4)])
@@ -1058,7 +1046,6 @@ def test_worker_gemm_numerical():
         _local_accumulator_gemm(),
         target="cuda",
         out_idx=[2],
-        pass_configs={"tl.enable_auto_warp_specialization": "role_based"},
     )
     a = torch.randn((64, 128), device="cuda", dtype=torch.float16)
     b = torch.randn((128, 64), device="cuda", dtype=torch.float16)
@@ -1169,7 +1156,6 @@ def test_non_tma_layout_numerical():
         _non_tma_layout_kernel(),
         target="cuda",
         out_idx=[1],
-        pass_configs={"tl.enable_auto_warp_specialization": "role_based"},
     )
     a = torch.randn((4, 64, 64), device="cuda", dtype=torch.float16)
     torch.testing.assert_close(kernel(a), a + a)
@@ -1230,7 +1216,6 @@ def test_cp_async_load_numerical():
         _cp_async_load_kernel(),
         target="cuda",
         out_idx=[1],
-        pass_configs={"tl.enable_auto_warp_specialization": "role_based"},
     )
     a = torch.randn((4, 64, 64), device="cuda", dtype=torch.float16)
     torch.testing.assert_close(kernel(a), a)
@@ -1323,17 +1308,10 @@ def test_pointer_table_bind_follows_freshened_buffer():
         _pointer_table_kernel(),
         target="cuda",
         out_idx=[1],
-        pass_configs={"tl.enable_auto_warp_specialization": "role_based"},
     )
     src = torch.randn((64, 64), device="cuda", dtype=torch.float16)
     ptrs = torch.tensor([src.data_ptr()], device="cuda", dtype=torch.int64)
     torch.testing.assert_close(kernel(ptrs), src)
-
-
-@tilelang.testing.requires_cuda
-def test_unknown_scheduler_rejected():
-    with pytest.raises(Exception, match="unknown auto-warp-specialization scheduler"):
-        _auto_warp_specialization(_prepare(_pipelined_load_kernel()), scheduler="nonexistent")
 
 
 @tilelang.testing.requires_cuda
@@ -1383,7 +1361,6 @@ def test_tmem_gemm_numerical():
         _tmem_gemm(),
         target="cuda",
         out_idx=[2],
-        pass_configs={"tl.enable_auto_warp_specialization": "role_based"},
     )
     a = torch.randn((2, 128, 64), device="cuda", dtype=torch.float16)
     b = torch.randn((2, 128, 64), device="cuda", dtype=torch.float16)
@@ -1513,7 +1490,6 @@ def test_annotated_ws_pipeline_depth_ring_numerical():
         _waved_rmw_accumulator_kernel(depth=2),
         target="cuda",
         out_idx=[3],
-        pass_configs={"tl.enable_auto_warp_specialization": "role_based"},
     )
     a = torch.randn((2, 4, 128, 64), device="cuda", dtype=torch.float16)
     b = torch.randn((2, 4, 64, 64), device="cuda", dtype=torch.float16)

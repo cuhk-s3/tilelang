@@ -12,7 +12,7 @@ from tvm import tirx
 
 
 def _events(program, disable_reuse=False, auto_schedule=False):
-    with tvm.transform.PassContext(config={"tl.disable_shared_memory_reuse": disable_reuse}):
+    with tvm.transform.PassContext(config={"tl.buffer_reuse": "off" if disable_reuse else "standard"}):
         before = schedule(program, through="ResolveCore", auto_schedule=auto_schedule)
         after = transform.InsertSync()(before)
         return {

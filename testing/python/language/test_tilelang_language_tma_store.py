@@ -80,7 +80,6 @@ def run_gemm_tma_store(num_stages):
     kernel = tilelang.compile(
         program,
         out_idx=[2],
-        pass_configs={tilelang.PassConfigKey.TL_DISABLE_WARP_SPECIALIZED: True},
     )
     kernel_source = kernel.get_kernel_source()
     print(kernel_source)
@@ -145,7 +144,6 @@ def run_auto_tma_store_copy():
     kernel = tilelang.compile(
         program,
         out_idx=[1],
-        pass_configs={tilelang.PassConfigKey.TL_DISABLE_WARP_SPECIALIZED: True},
     )
     kernel_source = kernel.get_kernel_source()
     assert "tma_store_arrive" in kernel_source, "Expected auto tma_store_arrive in kernel source"
@@ -164,7 +162,6 @@ def run_full_shape_tma_store_1d_codegen():
     program = full_shape_tma_store_1d(T.float32, 128)
     kernel = tilelang.compile(
         program,
-        pass_configs={tilelang.PassConfigKey.TL_DISABLE_WARP_SPECIALIZED: True},
     )
     kernel_source = kernel.get_kernel_source()
     assert "tl::tma_store" in kernel_source, "Expected TMA store in kernel source"
@@ -174,11 +171,9 @@ def run_full_shape_tma_store_1d_codegen():
 def run_tma_store_wait_read_option_codegen():
     default_kernel = tilelang.compile(
         tma_store_wait_read_option(True),
-        pass_configs={tilelang.PassConfigKey.TL_DISABLE_WARP_SPECIALIZED: True},
     )
     no_read_kernel = tilelang.compile(
         tma_store_wait_read_option(False),
-        pass_configs={tilelang.PassConfigKey.TL_DISABLE_WARP_SPECIALIZED: True},
     )
 
     assert "tl::tma_store_wait<0, true>();" in default_kernel.get_kernel_source()

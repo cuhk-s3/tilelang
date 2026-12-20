@@ -7,7 +7,7 @@ from tilelang.backend.target import determine_target
 
 
 @tilelang.jit(
-    pass_configs={tilelang.PassConfigKey.TL_DISABLE_WARP_SPECIALIZED: True, tilelang.PassConfigKey.TL_PTXAS_REGISTER_USAGE_LEVEL: 10},
+    pass_configs={tilelang.PassConfigKey.TL_PTXAS_REGISTER_USAGE_LEVEL: 10},
 )
 def mhc_pre_big_fuse_tilelang(
     gemm_out_mul,

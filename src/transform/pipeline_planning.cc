@@ -460,11 +460,10 @@ public:
 class PipelineStageAnalyzer {
 public:
   PipelineStageAnalyzer(Map<Var, Buffer> buffer_data_to_buffer, Target target,
-                        bool use_async_copy,
                         Map<Var, arith::IntSet> thread_domains)
       : buffer_data_to_buffer_(std::move(buffer_data_to_buffer)),
-        target_(std::move(target)), use_async_copy_(use_async_copy),
-        thread_domains_(std::move(thread_domains)) {}
+        target_(std::move(target)), thread_domains_(std::move(thread_domains)) {
+  }
 
   class ScalarUseDefCollector : public StmtExprVisitor {
   public:
@@ -860,7 +859,7 @@ public:
   bool EmitImplicitAsyncAnnotations(
       const std::vector<PipelineStageInfo> &pipeline_stage_infos,
       Map<String, Any> *annotations) const {
-    if (!TargetHasAsyncCopy(target_) || !use_async_copy_) {
+    if (!TargetHasAsyncCopy(target_)) {
       return false;
     }
 
@@ -946,7 +945,7 @@ public:
                                             const Array<Integer> &order_array,
                                             const Array<Integer> &stage_array,
                                             Map<String, Any> *annotations) {
-    if (!TargetHasAsyncCopy(target_) || !use_async_copy_) {
+    if (!TargetHasAsyncCopy(target_)) {
       return;
     }
     ICHECK_EQ(pipeline_stmts.size(), order_array.size());
@@ -1014,14 +1013,13 @@ public:
 private:
   Map<Var, Buffer> buffer_data_to_buffer_;
   Target target_;
-  bool use_async_copy_{};
   Map<Var, arith::IntSet> thread_domains_;
 };
 
 class PipelinePlanner : public StmtExprMutator {
 public:
-  static Stmt Substitute(const PrimFunc &f, bool use_async_copy = true) {
-    PipelinePlanner substituter(use_async_copy);
+  static Stmt Substitute(const PrimFunc &f) {
+    PipelinePlanner substituter;
     substituter.thread_domains_ = CollectPipelineThreadDomains(f->body);
     for (const auto &[_, buffer] : f->buffer_map) {
       substituter.buffer_data_to_buffer_.Set(buffer->data, buffer);
@@ -1035,11 +1033,10 @@ public:
 
 private:
   PipelinePlanner() = default;
-  PipelinePlanner(bool use_async_copy) : use_async_copy_(use_async_copy) {}
 
   PipelineStageAnalyzer MakeStageAnalyzer() const {
     return PipelineStageAnalyzer(buffer_data_to_buffer_, target_,
-                                 use_async_copy_, thread_domains_);
+                                 thread_domains_);
   }
 
   void AnalyzeCopyLastUse(
@@ -1196,7 +1193,7 @@ private:
           annotations.Set(key, value);
         }
       }
-      if (TargetHasAsyncCopy(target_) && use_async_copy_) {
+      if (TargetHasAsyncCopy(target_)) {
         // Legacy explicit stage/order annotations do not carry per-statement
         // async producer metadata yet, so keep the previous stage-level
         // behavior as a fallback for these loops.
@@ -1534,17 +1531,14 @@ private:
 
   Map<Var, Buffer> buffer_data_to_buffer_;
   Target target_;
-  bool use_async_copy_{};
   Map<Var, arith::IntSet> thread_domains_;
 };
 
 tvm::transform::Pass PipelinePlanning() {
   using namespace tirx::transform;
-  auto pass_func = [=](PrimFunc f, const IRModule &m, PassContext ctx) {
-    bool use_async_copy =
-        ctx->GetConfig<Bool>("tirx.use_async_copy", Bool(true)).value();
+  auto pass_func = [](PrimFunc f, const IRModule &, const PassContext &) {
     PrimFuncNode *fptr = f.CopyOnWrite();
-    fptr->body = PipelinePlanner::Substitute(f, use_async_copy);
+    fptr->body = PipelinePlanner::Substitute(f);
     return f;
   };
   return CreatePrimFuncPass(pass_func, 0, "tl.PipelinePlanning", {});

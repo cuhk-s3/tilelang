@@ -1031,10 +1031,9 @@ public:
   SyncAnalyzer &operator=(const SyncAnalyzer &) = delete;
 
   void Analyze(const std::vector<std::shared_ptr<IRStructure>> &root) {
-    disable_buffer_reuse_ =
-        tvm::transform::PassContext::Current()
-            ->GetConfig<Bool>(kDisableSharedMemoryReuse, Bool(false))
-            .value();
+    disable_buffer_reuse_ = tvm::transform::PassContext::Current()
+                                ->GetConfig<ffi::String>(kScheduleBufferReuse)
+                                .value_or("standard") == "off";
     std::vector<IRStructure *> nodes;
     nodes.reserve(root.size());
     for (const std::shared_ptr<IRStructure> &child : root)

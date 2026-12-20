@@ -384,7 +384,6 @@ def test_thread_allreduce_buffer_tree(threads, dtype):
         out_idx=[1],
         pass_configs={
             tilelang.PassConfigKey.TL_DISABLE_TMA_LOWER: True,
-            tilelang.PassConfigKey.TL_DISABLE_WARP_SPECIALIZED: True,
         },
     )
     src = kernel.get_kernel_source()

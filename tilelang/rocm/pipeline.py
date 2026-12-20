@@ -7,10 +7,8 @@ import tilelang
 from tilelang.backend.pass_pipeline.pipeline_utils import (
     LayoutVisual,
     allow_vectorize,
-    should_disable_shared_memory_reuse,
-    should_enable_aggressive_merge,
+    get_buffer_reuse,
     should_enable_race_check,
-    should_force_let_inline,
 )
 
 
@@ -21,8 +19,6 @@ def ROCMPassPipelineBody(mod: IRModule, target: Target) -> IRModule:
     )(mod)
     pass_ctx = tilelang.transform.get_pass_context()
 
-    if should_force_let_inline():
-        mod = tilelang.transform.LetInline()(mod)
     mod = tilelang.transform.AddWrapperForSingleBufStore()(mod)
     mod = tilelang.transform.LegalizeNegativeIndex()(mod)
     if should_enable_race_check():
@@ -86,9 +82,8 @@ def ROCMPassPipelineBody(mod: IRModule, target: Target) -> IRModule:
     mod = tilelang.transform.SplitHostDevice()(mod)
     mod = tilelang.transform.AnnotateReadOnlyParams()(mod)
 
-    enable_aggressive_merge = should_enable_aggressive_merge(pass_ctx=pass_ctx, target=target)
-    disable_reuse = should_disable_shared_memory_reuse(pass_ctx=pass_ctx)
-    mod = tilelang.transform.MergeSharedMemoryAllocations(enable_aggressive_merge=enable_aggressive_merge, disable_reuse=disable_reuse)(mod)
+    reuse = get_buffer_reuse(pass_ctx)
+    mod = tilelang.transform.MergeSharedMemoryAllocations(enable_aggressive_merge=reuse == "aggressive", disable_reuse=reuse == "off")(mod)
 
     mod = tilelang.transform.ThreadSync("shared")(mod)
     mod = tilelang.transform.ThreadSync("shared.dyn")(mod)

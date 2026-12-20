@@ -3,7 +3,6 @@ from __future__ import annotations
 import os
 
 from tvm import IRModule
-from tvm.target import Target
 
 import tilelang
 from tilelang.transform import PassContext
@@ -36,17 +35,12 @@ def allow_global_thread_synchronization(pass_ctx: PassContext | None = None) -> 
     return enable_global_thread_sync
 
 
-def should_enable_aggressive_merge(pass_ctx: PassContext | None = None, target: Target | None = None) -> bool:
-    del target
-    if pass_ctx is None:
-        pass_ctx = tilelang.transform.get_pass_context()
-    return bool(pass_ctx.config.get(tilelang.PassConfigKey.TL_ENABLE_AGGRESSIVE_SHARED_MEMORY_MERGE, False))
-
-
-def should_force_let_inline(pass_ctx: PassContext | None = None) -> bool:
-    if pass_ctx is None:
-        pass_ctx = tilelang.transform.get_pass_context()
-    return bool(pass_ctx and pass_ctx.config.get(tilelang.PassConfigKey.TL_FORCE_LET_INLINE, False))
+def get_buffer_reuse(pass_ctx: PassContext) -> str:
+    """Return the shared-memory planning policy for this compilation."""
+    reuse = pass_ctx.config.get(tilelang.PassConfigKey.TL_BUFFER_REUSE, "standard")
+    if reuse not in ("off", "standard", "aggressive"):
+        raise ValueError("tl.buffer_reuse must be 'off', 'standard' or 'aggressive'")
+    return reuse
 
 
 def should_enable_layout_visual(pass_ctx: PassContext | None = None) -> bool:
@@ -66,12 +60,6 @@ def should_enable_race_check(pass_ctx: PassContext | None = None) -> bool:
     default_disable = not _env_data_race_check_enabled()
     disable = pass_ctx.config.get(tilelang.PassConfigKey.TL_DISABLE_DATA_RACE_CHECK, default_disable)
     return not disable
-
-
-def should_disable_shared_memory_reuse(pass_ctx: PassContext | None = None) -> bool:
-    if pass_ctx is None:
-        pass_ctx = tilelang.transform.get_pass_context()
-    return bool(pass_ctx.config.get(tilelang.PassConfigKey.TL_DISABLE_SHARED_MEMORY_REUSE, False))
 
 
 def get_layout_visual_formats(pass_ctx: PassContext | None = None) -> list[str]:

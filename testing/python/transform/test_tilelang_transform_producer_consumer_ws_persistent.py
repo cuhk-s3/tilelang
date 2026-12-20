@@ -457,12 +457,8 @@ def test_ws_end_to_end_persistent_serial_matmul_correctness():
 
 @tilelang.testing.requires_cuda
 @tilelang.testing.requires_cuda_compute_version(9, 0)
-def test_ws_persistent_misaligned_k_matches_wsoff_reference():
-    """Every wave must be correct even when ``trip % (2 * num_stages) != 0``.
-
-    Comparing against the non-WS reference (rather than a math oracle)
-    keeps the tolerance tight and pinpoints WS-specific regressions.
-    """
+def test_ws_persistent_misaligned_k_matches_torch():
+    """Every wave must be correct even when ``trip % (2 * num_stages) != 0``."""
     import torch
 
     # sm_num=2 with 4 tiles => 2 waves, so mbarrier phase must survive the
@@ -478,85 +474,61 @@ def test_ws_persistent_misaligned_k_matches_wsoff_reference():
 
     func = persistent_matmul_misaligned_k(M, N, K, block_M, block_N, block_K, num_stages, sm_num=sm_num)
 
-    # Sanity: WS must actually be applied to this func, otherwise the
-    # comparison below degenerates into wsoff-vs-wsoff and would happily
-    # pass even if the pass silently declined the candidate.
+    # Verify that this case exercises warp specialization.
     ws_mod = _apply_ws_pass(func)
     assert "tl_tiled_ws_applied" in ws_mod["main"].script()
 
-    ref_kernel = tilelang.compile(
-        func,
-        target=determine_target(),
-        out_idx=[2],
-        pass_configs={tilelang.PassConfigKey.TL_DISABLE_WARP_SPECIALIZED: True},
-    )
     ws_kernel = tilelang.compile(
         func,
         target=determine_target(),
         out_idx=[2],
-        pass_configs={tilelang.PassConfigKey.TL_DISABLE_WARP_SPECIALIZED: False},
     )
     torch.manual_seed(0)
     A = torch.randn(M, K, dtype=torch.float16, device="cuda") * 0.125
     B = torch.randn(K, N, dtype=torch.float16, device="cuda") * 0.125
-    ref = ref_kernel(A, B).float()
+    ref = A.float() @ B.float()
     got = ws_kernel(A, B).float()
     torch.testing.assert_close(got, ref, rtol=1e-2, atol=1e-2)
 
 
 @tilelang.testing.requires_cuda
 @tilelang.testing.requires_cuda_compute_version(9, 0)
-def test_ws_persistent_guarded_lt_matches_wsoff_reference():
+def test_ws_persistent_guarded_lt_matches_torch():
     """``if k < 2`` guard: ``PhaseCounter`` must persist across outer tiles."""
     import torch
 
     func = persistent_matmul_guarded_body("lt")
-    # Reference: non-WS compilation of the same source func.
-    ref_kernel = tilelang.compile(
-        func,
-        target=determine_target(),
-        out_idx=[2],
-        pass_configs={tilelang.PassConfigKey.TL_DISABLE_WARP_SPECIALIZED: True},
-    )
     ws_kernel = tilelang.compile(
         func,
         target=determine_target(),
         out_idx=[2],
-        pass_configs={tilelang.PassConfigKey.TL_DISABLE_WARP_SPECIALIZED: False},
     )
     torch.manual_seed(0)
     A = torch.randn(2, 64, 128, dtype=torch.float16, device="cuda") * 0.125
     B = torch.randn(2, 128, 64, dtype=torch.float16, device="cuda") * 0.125
-    ref = ref_kernel(A, B).float()
+    ref = A[:, :, :64].float() @ B[:, :64, :].float()
     got = ws_kernel(A, B).float()
     torch.testing.assert_close(got, ref, rtol=1e-2, atol=1e-2)
 
 
 @tilelang.testing.requires_cuda
 @tilelang.testing.requires_cuda_compute_version(9, 0)
-def test_ws_persistent_guarded_eq_matches_wsoff_reference():
+def test_ws_persistent_guarded_eq_matches_torch():
     """``if k == 0 or k == 2`` guard: MVB compound stage expression must
     be rewritten to the same counter as the barrier parity.
     """
     import torch
 
     func = persistent_matmul_guarded_body("eq")
-    ref_kernel = tilelang.compile(
-        func,
-        target=determine_target(),
-        out_idx=[2],
-        pass_configs={tilelang.PassConfigKey.TL_DISABLE_WARP_SPECIALIZED: True},
-    )
     ws_kernel = tilelang.compile(
         func,
         target=determine_target(),
         out_idx=[2],
-        pass_configs={tilelang.PassConfigKey.TL_DISABLE_WARP_SPECIALIZED: False},
     )
     torch.manual_seed(0)
     A = torch.randn(2, 64, 128, dtype=torch.float16, device="cuda") * 0.125
     B = torch.randn(2, 128, 64, dtype=torch.float16, device="cuda") * 0.125
-    ref = ref_kernel(A, B).float()
+    ref = A[:, :, :32].float() @ B[:, :32, :].float() + A[:, :, 64:96].float() @ B[:, 64:96, :].float()
     got = ws_kernel(A, B).float()
     torch.testing.assert_close(got, ref, rtol=1e-2, atol=1e-2)
 
@@ -568,22 +540,15 @@ def _check_shifted_mod_guard(persistent):
     ws_mod = _apply_ws_pass(func)
     assert "tl_tiled_ws_applied" in ws_mod["main"].script()
 
-    ref_kernel = tilelang.compile(
-        func,
-        target=determine_target(),
-        out_idx=[2],
-        pass_configs={tilelang.PassConfigKey.TL_DISABLE_WARP_SPECIALIZED: True},
-    )
     ws_kernel = tilelang.compile(
         func,
         target=determine_target(),
         out_idx=[2],
-        pass_configs={tilelang.PassConfigKey.TL_DISABLE_WARP_SPECIALIZED: False},
     )
     torch.manual_seed(0)
     A = torch.randn(2, 64, 128, dtype=torch.float16, device="cuda") * 0.125
     B = torch.randn(2, 128, 64, dtype=torch.float16, device="cuda") * 0.125
-    ref = ref_kernel(A, B).float()
+    ref = A[:, :, 32:64].float() @ B[:, 32:64, :].float() + A[:, :, 96:].float() @ B[:, 96:, :].float()
     got = ws_kernel(A, B).float()
     torch.testing.assert_close(got, ref, rtol=1e-2, atol=1e-2)
 
@@ -594,13 +559,13 @@ def _check_shifted_mod_guard(persistent):
 
 @tilelang.testing.requires_cuda
 @tilelang.testing.requires_cuda_compute_version(9, 0)
-def test_ws_nonpersistent_shifted_mod_guard_matches_wsoff_reference():
+def test_ws_nonpersistent_shifted_mod_guard_matches_torch():
     _check_shifted_mod_guard(persistent=False)
 
 
 @tilelang.testing.requires_cuda
 @tilelang.testing.requires_cuda_compute_version(9, 0)
-def test_ws_persistent_shifted_mod_guard_matches_wsoff_reference():
+def test_ws_persistent_shifted_mod_guard_matches_torch():
     _check_shifted_mod_guard(persistent=True)
 
 
@@ -660,33 +625,20 @@ def test_ws_persistent_deep_pipeline_num_stages_three():
 
 @tilelang.testing.requires_cuda
 @tilelang.testing.requires_cuda_compute_version(9, 0)
-def test_ws_persistent_guarded_deep_pipeline_matches_wsoff_reference():
-    """Triple-stress: persistent outer + guarded inner + deep pipeline.
-
-    Compares the WS build against the non-WS fallback of the *same*
-    source function so any counter/parity/version desynchronisation
-    surfaces as a bit-level mismatch rather than a math-oracle
-    tolerance breach.
-    """
+def test_ws_persistent_guarded_deep_pipeline_matches_torch():
+    """Triple-stress: persistent outer + guarded inner + deep pipeline."""
     import torch
 
     func = persistent_matmul_guarded_deep_pipeline()
-    ref_kernel = tilelang.compile(
-        func,
-        target=determine_target(),
-        out_idx=[2],
-        pass_configs={tilelang.PassConfigKey.TL_DISABLE_WARP_SPECIALIZED: True},
-    )
     ws_kernel = tilelang.compile(
         func,
         target=determine_target(),
         out_idx=[2],
-        pass_configs={tilelang.PassConfigKey.TL_DISABLE_WARP_SPECIALIZED: False},
     )
     torch.manual_seed(0)
     A = torch.randn(3, 64, 192, dtype=torch.float16, device="cuda") * 0.125
     B = torch.randn(3, 192, 64, dtype=torch.float16, device="cuda") * 0.125
-    ref = ref_kernel(A, B).float()
+    ref = A[:, :, :160].float() @ B[:, :160, :].float()
     got = ws_kernel(A, B).float()
     torch.testing.assert_close(got, ref, rtol=1e-2, atol=1e-2)
 
@@ -923,7 +875,6 @@ def _compile_ws(func):
         func,
         target=determine_target(),
         out_idx=[2],
-        pass_configs={tilelang.PassConfigKey.TL_DISABLE_WARP_SPECIALIZED: False},
     )
 
 

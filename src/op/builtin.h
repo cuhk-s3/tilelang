@@ -57,33 +57,10 @@ inline ffi::Optional<PrimExpr> GetAnnotatedMbarPhaseExpr(
 // Backend-neutral pass configuration and PrimFunc attribute keys.
 static constexpr const char *kDebugMergeSharedMemoryAllocations =
     "tl.debug_merge_shared_memory_allocations";
+static constexpr const char *kScheduleBufferReuse = "tl.buffer_reuse";
 static constexpr const char *kSmemAlignmentMap = "tl.smem_alignment_map";
-static constexpr const char *kDisableSafeMemoryLegalize =
-    "tl.disable_safe_memory_legalize";
-static constexpr const char *kConfigIndexBitwidth = "tl.config_index_bitwidth";
-static constexpr const char *kEnableAggressiveSharedMemoryMerge =
-    "tl.enable_aggressive_shared_memory_merge";
-static constexpr const char *kDisableSharedMemoryReuse =
-    "tl.disable_shared_memory_reuse";
 static constexpr const char *kEnableFastMath = "tl.enable_fast_math";
 static constexpr const char *kEnableAsyncCopy = "tl.enable_async_copy";
-// Force the canonical FullParticipant baseline for every reducer epoch,
-// disabling narrow physical plans (compact storage / sub-block collectives).
-//
-// This switch is NOT a workaround for expected narrow-plan bugs — a narrow
-// plan whose structural proofs succeed must be semantically correct. It
-// exists because the baseline is the reducer design's reference lowering
-// (proposal: every physical-plan optimization must be independently
-// switchable back to the same canonical semantics), which gives us:
-//   * differential testing: for any kernel, forced-baseline and auto plan
-//     selection must agree numerically — the standing acceptance test for
-//     every future planner extension (dst steering, multi-step collectives,
-//     narrow-plan seed/batch);
-//   * a field escape hatch: if a narrow plan ever miscompiles, one config
-//     line restores the proof-free lowering while preserving a repro;
-//   * plan-choice A/B measurement (registers, collective width, latency).
-static constexpr const char *kReducerForceBaseline =
-    "tl.reducer_force_baseline";
 static constexpr const char *kEnableReducerPlanVerbose =
     "tl.enable_reducer_plan_verbose";
 // The cost model that ranks free-mode layout attempts, by name:
@@ -101,12 +78,6 @@ static constexpr const char *kEnableVectorizePlannerVerbose =
     "tl.enable_vectorize_planner_verbose";
 static constexpr const char *kDisableLoopUnswitching =
     "tl.disable_loop_unswitching";
-static constexpr const char *kLoopUnswitchingAllowNonTrivialElse =
-    "tl.loop_unswitching_allow_non_trivial_else";
-static constexpr const char *kIfStmtBindingInlineReplayableBinds =
-    "tl.if_stmt_binding_inline_replayable_binds";
-static constexpr const char *kStorageRewriteDetectInplace =
-    "tl.storage_rewrite_detect_inplace";
 static constexpr const char *kASTPrintEnable = "tl.ast_print_enable";
 static constexpr const char *kLayoutVisualizationEnable =
     "tl.layout_visualization_enable";
@@ -128,9 +99,6 @@ static constexpr const char *kDisableDataRaceCheck =
  */
 static constexpr const char *kDisableBufferInitCheck =
     "tl.disable_buffer_init_check";
-static constexpr const char *kDisableThreadStorageSync =
-    "tl.disable_thread_storage_sync";
-static constexpr const char *kForceLetInline = "tl.force_let_inline";
 static constexpr const char *kDisableOutOfBoundWarning =
     "tl.disable_out_of_bound_warning";
 static constexpr const char *kEnableDumpIR = "tl.enable_dump_ir";

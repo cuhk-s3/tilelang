@@ -73,7 +73,6 @@ def _make_partial_reduce_kernel():
         target="cuda",
         pass_configs={
             tilelang.PassConfigKey.TL_DISABLE_DATA_RACE_CHECK: True,
-            tilelang.PassConfigKey.TL_DISABLE_THREAD_STORAGE_SYNC: True,
         },
     )
     def make_kernel():
@@ -153,7 +152,6 @@ def _make_offset_thread_reduce_kernel(keepdim=False, clear=True, batch=1):
         target="cuda",
         pass_configs={
             tilelang.PassConfigKey.TL_DISABLE_DATA_RACE_CHECK: True,
-            tilelang.PassConfigKey.TL_DISABLE_THREAD_STORAGE_SYNC: True,
         },
     )
     def make_kernel():
@@ -210,7 +208,6 @@ def _make_partial_warp_reduce_kernel():
         target="cuda",
         pass_configs={
             tilelang.PassConfigKey.TL_DISABLE_DATA_RACE_CHECK: True,
-            tilelang.PassConfigKey.TL_DISABLE_THREAD_STORAGE_SYNC: True,
         },
     )
     def make_kernel():
@@ -256,7 +253,6 @@ def _make_warp_misaligned_base_reduce_kernel():
         target="cuda",
         pass_configs={
             tilelang.PassConfigKey.TL_DISABLE_DATA_RACE_CHECK: True,
-            tilelang.PassConfigKey.TL_DISABLE_THREAD_STORAGE_SYNC: True,
         },
     )
     def make_kernel():
@@ -739,7 +735,6 @@ def test_reduce_rejects_invalid_destination_shape(out_shape):
 # ---------------------------------------------------------------------------
 
 _COMPILE_FLAGS = {
-    tl.PassConfigKey.TL_DISABLE_WARP_SPECIALIZED: True,
     tl.PassConfigKey.TL_DISABLE_TMA_LOWER: True,
 }
 
@@ -762,15 +757,15 @@ def _make_finalize_reducer_kernel(block_M, block_N, dtype, op, batch):
             T.clear(o_reducer)
             A_smem = T.alloc_shared((block_M, block_N), dtype)
             T.copy(A, A_smem)
-            A_frag = T.alloc_fragment((block_M, block_N), dtype)
-            T.copy(A_smem, A_frag)
-            for i, j in T.Parallel(block_M, block_N):
-                if op == "sum":
-                    o_reducer[i] += A_frag[i, j]
-                elif op == "max":
-                    o_reducer[i] = T.max(o_reducer[i], A_frag[i, j])
-                else:
-                    o_reducer[i] = T.min(o_reducer[i], A_frag[i, j])
+            # A serial output index needs a full-participant collective.
+            for i in T.serial(block_M):
+                for j in T.Parallel(block_N):
+                    if op == "sum":
+                        o_reducer[i] += A_smem[i, j]
+                    elif op == "max":
+                        o_reducer[i] = T.max(o_reducer[i], A_smem[i, j])
+                    else:
+                        o_reducer[i] = T.min(o_reducer[i], A_smem[i, j])
             T.finalize_reducer(o_reducer, batch=batch)
             T.copy(o_reducer, B)
 
@@ -785,17 +780,13 @@ def _make_finalize_reducer_kernel(block_M, block_N, dtype, op, batch):
 def test_finalize_reducer_codegen(op, dtype, block_M, block_N, batch):
     """batch=1 → scalar run; batch>1 → run_batch with correct template arg.
 
-    Forces the FullParticipant baseline: this test verifies the batched
-    AllReduce plumbing of the wide plan. Under automatic plan selection
-    these kernels take a narrow plan whose collective fits in a warp, where
-    batching (which amortizes block-wide barriers) has nothing to amortize
-    and run_batch is legitimately absent.
+    The serial row loop exercises the batched AllReduce of the wide plan.
     """
 
     src = tl.compile(
         _make_finalize_reducer_kernel(block_M, block_N, dtype, op, batch),
         out_idx=-1,
-        pass_configs={**_COMPILE_FLAGS, "tl.reducer_force_baseline": True},
+        pass_configs=_COMPILE_FLAGS,
     ).get_kernel_source()
 
     if batch == 1:
@@ -846,7 +837,7 @@ def test_finalize_reducer_batched_correctness(op, dtype, block_M, block_N, batch
     B = tl.compile(
         _make_finalize_reducer_kernel(block_M, block_N, dtype, op, batch),
         out_idx=-1,
-        pass_configs={**_COMPILE_FLAGS, "tl.reducer_force_baseline": True},
+        pass_configs=_COMPILE_FLAGS,
     )(A)
     torch.testing.assert_close(B, _ref(A, op), atol=1e-2, rtol=1e-2)
 
@@ -1610,7 +1601,6 @@ def _make_offset_thread_reduce_canary_kernel(batch: int = 2):
         target="cuda",
         pass_configs={
             tilelang.PassConfigKey.TL_DISABLE_DATA_RACE_CHECK: True,
-            tilelang.PassConfigKey.TL_DISABLE_THREAD_STORAGE_SYNC: True,
         },
     )
     def make_kernel():

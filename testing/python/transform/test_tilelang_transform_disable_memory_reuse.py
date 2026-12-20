@@ -1,6 +1,6 @@
-"""Tests for TL_DISABLE_SHARED_MEMORY_REUSE pass config.
+"""Tests for the "off" mode of tl.buffer_reuse.
 
-When `TL_DISABLE_SHARED_MEMORY_REUSE` is True, shared memory allocations are still
+When buffer reuse is off, shared memory allocations are still
 merged into a single buffer, but each buffer gets its own dedicated region without
 lifetime-based reuse (i.e., no two buffers share the same offset even if their
 lifetimes don't overlap).
@@ -21,7 +21,7 @@ def _make_data_integrity_kernel():
 
     @tilelang.jit(
         pass_configs={
-            PassConfigKey.TL_DISABLE_SHARED_MEMORY_REUSE: True,
+            PassConfigKey.TL_BUFFER_REUSE: "off",
         },
     )
     def kernel(A, B, C, D):
@@ -52,7 +52,7 @@ def _make_no_overlap_kernel(disable_reuse: bool):
 
     @tilelang.jit(
         pass_configs={
-            PassConfigKey.TL_DISABLE_SHARED_MEMORY_REUSE: disable_reuse,
+            PassConfigKey.TL_BUFFER_REUSE: "off" if disable_reuse else "standard",
         },
     )
     def kernel(A, B, A_out, B_out):

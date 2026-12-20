@@ -4,9 +4,7 @@ import tilelang.language as T
 import torch
 
 
-@tilelang.jit(
-    pass_configs={tilelang.PassConfigKey.TL_DISABLE_WARP_SPECIALIZED: True},
-)
+@tilelang.jit
 def chain_equal(N, block_size, dtype=T.float32):
     @T.prim_func
     def main(

@@ -115,7 +115,7 @@ def _test_compress(dtype, meta_dtype):
     kernel = tilelang.compile(
         program,
         out_idx=[3],
-        pass_configs={tilelang.PassConfigKey.TL_DISABLE_WARP_SPECIALIZED: True, tilelang.PassConfigKey.TL_DISABLE_TMA_LOWER: True},
+        pass_configs={tilelang.PassConfigKey.TL_DISABLE_TMA_LOWER: True},
     )
 
     C_tl = kernel(sp_tl, meta_tl, B)

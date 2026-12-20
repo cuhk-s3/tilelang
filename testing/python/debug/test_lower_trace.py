@@ -297,9 +297,8 @@ def test_no_skipped_phantom_records(monkeypatch, tmp_path):
     assert indices == sorted(indices), f"Indices not ascending: {indices}"
     assert len(indices) == len(set(indices)), f"Duplicate indices: {indices}"
 
-    # No phantom LetInline slot when should_force_let_inline() is False
-    letinline = [r for r in trace.records if "LetInline" in r.name]
-    assert not letinline, f"Phantom LetInline records found: {letinline}"
+    # The CPU pipeline does not force eager let inlining.
+    assert not any("LetInline" in r.name for r in trace.records)
 
     disable()
     monkeypatch.delenv("TL_LOWER_TRACE", raising=False)

@@ -27,10 +27,8 @@ from examples.dequantize_gemm.quantize.nvfp4 import (
 
 @tilelang.jit(
     pass_configs={
-        tilelang.PassConfigKey.TL_DISABLE_WARP_SPECIALIZED: True,
         tilelang.PassConfigKey.TL_DISABLE_DATA_RACE_CHECK: True,
         tilelang.PassConfigKey.TL_ENABLE_LOWER_LDGSTG: True,
-        tilelang.PassConfigKey.TL_ENABLE_LOWER_LDGSTG_PREDICATED: True,
     }
 )
 def _tilelang_nvfp4_blockscaled_quantize_kernel_tiled(

@@ -26,7 +26,8 @@ def _program(reservation):
             elif reservation == "bound":
                 for outer in T.serial(2):
                     for inner in T.serial(2):
-                        flag_id = T.bind(outer * 2 + inner)
+                        # Keep the binding through Simplify so InsertSync must follow it.
+                        flag_id = T.bind(T.Cast("uint32", outer * 2 + inner))
                         T.ascend_sync_inter_arrive("PIPE_FIX", flag_id)
                         T.ascend_sync_inter_wait("PIPE_FIX", flag_id)
             elif reservation == "guard":
@@ -67,9 +68,8 @@ def _generated_slots(mod, operation):
     ],
 )
 def test_generated_flags_do_not_collide_with_explicit_flags(reservation, reserved):
-    with tvm.transform.PassContext(config={"tl.Simplify": {"enable_simplify_let_inline": False}}):
-        before = schedule(_program(reservation), through="ResolveCore", auto_schedule=False, infer_layouts=True)
-        mod = transform.InsertSync()(before)
+    before = schedule(_program(reservation), through="ResolveCore", auto_schedule=False, infer_layouts=True)
+    mod = transform.InsertSync()(before)
     sets = _generated_slots(mod, "set")
     waits = _generated_slots(mod, "wait")
     assert sets == waits

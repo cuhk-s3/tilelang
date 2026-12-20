@@ -30,7 +30,7 @@ def test_dma_tail_is_not_overwritten_by_an_earlier_allocation(disable_reuse, pad
                 T.copy(y, b[8184 : 8184 + width])
             T.copy(b[8184 : 8184 + width], out)
 
-    kernel = tilelang.compile(main, out_idx=-1, target="ascend", pass_configs={"tl.disable_shared_memory_reuse": disable_reuse})
+    kernel = tilelang.compile(main, out_idx=-1, target="ascend", pass_configs={"tl.buffer_reuse": "off" if disable_reuse else "standard"})
     x = torch.full((8192,), 100, dtype=torch.int32, device="npu")
     y = torch.full((width,), 200, dtype=torch.int32, device="npu")
     expected = torch.full((width,), 200, dtype=torch.int32)
@@ -66,7 +66,7 @@ def test_padded_copy_preserves_values_outside_physical_rows(disable_reuse, strid
                 T.copy(A, view[:30], data_select=True)
                 out[0] = view[0] + view[31]
 
-    kernel = tilelang.compile(main, out_idx=-1, target="ascend", pass_configs={"tl.disable_shared_memory_reuse": disable_reuse})
+    kernel = tilelang.compile(main, out_idx=-1, target="ascend", pass_configs={"tl.buffer_reuse": "off" if disable_reuse else "standard"})
     source = torch.ones((30,), dtype=torch.float32, device="npu")
     expected = torch.tensor([201.0 if stride == 1 else 101.0], dtype=torch.float32)
     for _ in range(10):
@@ -96,7 +96,7 @@ def test_changed_index_keeps_the_original_buffer_value_live(disable_reuse):
                 indices[0] = 0
                 out[0] = a[indices[0]]
 
-    kernel = tilelang.compile(main, out_idx=-1, target="ascend", pass_configs={"tl.disable_shared_memory_reuse": disable_reuse})
+    kernel = tilelang.compile(main, out_idx=-1, target="ascend", pass_configs={"tl.buffer_reuse": "off" if disable_reuse else "standard"})
     expected = torch.tensor([100, 200], dtype=torch.int32)
     for _ in range(10):
         actual = kernel()
@@ -124,7 +124,7 @@ def test_pointer_store_outside_view_waits_before_scalar_read(disable_reuse, stri
                     T.simd.vsts(view[64], T.simd.vdup(T.float32(1), "float32"))
                 out[0] = view[88 if strided else 96]
 
-    kernel = tilelang.compile(main, out_idx=-1, target="ascend", pass_configs={"tl.disable_shared_memory_reuse": disable_reuse})
+    kernel = tilelang.compile(main, out_idx=-1, target="ascend", pass_configs={"tl.buffer_reuse": "off" if disable_reuse else "standard"})
     expected = torch.ones((1,), dtype=torch.float32)
     for _ in range(10):
         actual = kernel()
@@ -159,7 +159,7 @@ def test_pointer_reads_physical_elements_outside_the_logical_view(disable_reuse,
                         view[i] = 300
                 out[0] = T.call_extern("int32", "read_view_second", T.access_ptr(view[0], "r", extent=2))
 
-    kernel = tilelang.compile(main, out_idx=-1, target="ascend", pass_configs={"tl.disable_shared_memory_reuse": disable_reuse})
+    kernel = tilelang.compile(main, out_idx=-1, target="ascend", pass_configs={"tl.buffer_reuse": "off" if disable_reuse else "standard"})
     expected = torch.tensor([100, 200], dtype=torch.int32)
     for _ in range(10):
         actual = kernel()
@@ -206,7 +206,7 @@ def test_changed_layout_metadata_keeps_the_original_physical_value(disable_reuse
                 else:
                     out[0] = view[1]
 
-    kernel = tilelang.compile(main, out_idx=-1, target="ascend", pass_configs={"tl.disable_shared_memory_reuse": disable_reuse})
+    kernel = tilelang.compile(main, out_idx=-1, target="ascend", pass_configs={"tl.buffer_reuse": "off" if disable_reuse else "standard"})
     expected = torch.tensor([100, 200], dtype=torch.int32)
     for _ in range(10):
         actual = kernel()
@@ -235,7 +235,7 @@ def test_layout_metadata_storage_is_not_reused_before_its_reader(disable_reuse):
                 out[1] = b[0]
                 out[0] = view[1]
 
-    kernel = tilelang.compile(main, out_idx=-1, target="ascend", pass_configs={"tl.disable_shared_memory_reuse": disable_reuse})
+    kernel = tilelang.compile(main, out_idx=-1, target="ascend", pass_configs={"tl.buffer_reuse": "off" if disable_reuse else "standard"})
     expected = torch.tensor([100, 2], dtype=torch.int32)
     for _ in range(10):
         actual = kernel()
@@ -271,7 +271,7 @@ def test_gather_reads_beyond_the_declared_compact_pointer_region(disable_reuse):
                     T.simd.vsts(c[0], value)
                 T.copy(c, out[:64])
 
-    kernel = tilelang.compile(main, out_idx=-1, target="ascend", pass_configs={"tl.disable_shared_memory_reuse": disable_reuse})
+    kernel = tilelang.compile(main, out_idx=-1, target="ascend", pass_configs={"tl.buffer_reuse": "off" if disable_reuse else "standard"})
     expected = torch.full((65,), 100, dtype=torch.float32)
     expected[64] = 200
     for _ in range(10):
@@ -313,7 +313,9 @@ def test_nd2nz_post_copy_preserves_data_beyond_its_base_element(disable_reuse):
     rhs = torch.zeros((16, 32), dtype=torch.float16)
     rhs[:, 16:] = torch.eye(16, dtype=torch.float16)
     rhs = rhs.to("npu")
-    kernel = tilelang.compile(main, out_idx=[1, 2], target="ascend", pass_configs={"tl.disable_shared_memory_reuse": disable_reuse})
+    kernel = tilelang.compile(
+        main, out_idx=[1, 2], target="ascend", pass_configs={"tl.buffer_reuse": "off" if disable_reuse else "standard"}
+    )
     expected = torch.full((16, 16), 100, dtype=torch.float32)
     expected_b = torch.tensor([200], dtype=torch.float16)
     for _ in range(10):
@@ -361,7 +363,9 @@ def test_nz_column_slice_preserves_rows_after_partial_overwrite(disable_reuse, e
             T.gemm(dst, rhs, accum, clear_accum=True, transpose_B=True)
             T.copy(accum, out)
 
-    kernel = tilelang.compile(main, out_idx=[1, 2], target="ascend", pass_configs={"tl.disable_shared_memory_reuse": disable_reuse})
+    kernel = tilelang.compile(
+        main, out_idx=[1, 2], target="ascend", pass_configs={"tl.buffer_reuse": "off" if disable_reuse else "standard"}
+    )
     rhs = torch.eye(16, dtype=torch.bfloat16, device="npu")
     expected = torch.full((64, 16), 100, dtype=torch.float32)
     expected[:16] = 300

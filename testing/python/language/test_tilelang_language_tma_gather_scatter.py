@@ -44,9 +44,6 @@ def run_gather_scatter(N=64, K=64, K_box=64):
     kernel = tilelang.compile(
         program,
         target="cuda",
-        pass_configs={
-            tilelang.PassConfigKey.TL_DISABLE_WARP_SPECIALIZED: True,
-        },
     )
     src = kernel.get_kernel_source()
     assert "tma_load_gather4" in src, "tma_load_gather4 missing from emitted CUDA"
@@ -109,9 +106,6 @@ def test_gather_scatter_constant_rows_compile():
     kernel = tilelang.compile(
         program,
         target="cuda",
-        pass_configs={
-            tilelang.PassConfigKey.TL_DISABLE_WARP_SPECIALIZED: True,
-        },
     )
     src = kernel.get_kernel_source()
     assert "tma_load_gather4" in src
@@ -173,9 +167,6 @@ def run_gather_scatter_swizzled(N, K, K_box, swizzle_kind):
     kernel = tilelang.compile(
         program,
         target="cuda",
-        pass_configs={
-            tilelang.PassConfigKey.TL_DISABLE_WARP_SPECIALIZED: True,
-        },
     )
     src = kernel.get_kernel_source()
     assert "tma_load_gather4" in src
@@ -260,9 +251,6 @@ def test_gather_blocked_layout_multi_instruction():
     kernel = tilelang.compile(
         program,
         target="cuda",
-        pass_configs={
-            tilelang.PassConfigKey.TL_DISABLE_WARP_SPECIALIZED: True,
-        },
     )
     src = kernel.get_kernel_source()
     assert re.search(r"for \(int \w+ = 0; \w+ < 4; \+\+\w+\) \{\n\s*tl::tma_load_gather4\(", src)
@@ -287,9 +275,6 @@ def test_gather_position_independent_swizzle_is_rejected():
         tilelang.compile(
             program,
             target="cuda",
-            pass_configs={
-                tilelang.PassConfigKey.TL_DISABLE_WARP_SPECIALIZED: True,
-            },
         )
 
 
@@ -334,9 +319,6 @@ def test_gather_position_dependent_swizzle_multi_instruction():
     kernel = tilelang.compile(
         main,
         target="cuda",
-        pass_configs={
-            tilelang.PassConfigKey.TL_DISABLE_WARP_SPECIALIZED: True,
-        },
     )
     src = kernel.get_kernel_source()
     assert re.search(r"for \(int \w+ = 0; \w+ < 2; \+\+\w+\) \{\n\s*tl::tma_load_gather4\(", src)

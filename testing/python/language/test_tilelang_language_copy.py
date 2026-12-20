@@ -31,7 +31,6 @@ def run_tilelang_copy(M=1024, N=1024, block_M=128, block_N=128, dtype=T.float16)
     kernel = tilelang.compile(
         program,
         out_idx=[1],
-        pass_configs={tilelang.PassConfigKey.TL_DISABLE_WARP_SPECIALIZED: True},
     )
     source = kernel.get_kernel_source()
     print(source)
@@ -127,7 +126,6 @@ def run_tilelang_copy_oob_safe_value(
     kernel = tilelang.compile(
         program,
         out_idx=[1],
-        pass_configs={tilelang.PassConfigKey.TL_DISABLE_WARP_SPECIALIZED: True},
     )
     a = torch.randn(M, N, device="cuda", dtype=getattr(torch, src_dtype))
     b = kernel(a)
@@ -178,7 +176,6 @@ def test_tilelang_elementwise_copy_oob_safe_value_non_regression():
     kernel = tilelang.compile(
         program,
         out_idx=[1],
-        pass_configs={tilelang.PassConfigKey.TL_DISABLE_WARP_SPECIALIZED: True},
     )
     a = torch.randn(M, N, device="cuda", dtype=torch.float32)
     b = kernel(a)
@@ -219,7 +216,6 @@ def test_tilelang_copy_oob_safe_value_lexical_scope():
     kernel = tilelang.compile(
         tilelang_copy_oob_safe_value_lexical_scope(),
         out_idx=[1],
-        pass_configs={tilelang.PassConfigKey.TL_DISABLE_WARP_SPECIALIZED: True},
     )
     a = torch.arange(M * N, dtype=torch.int32, device="cuda").reshape(M, N)
     out = kernel(a)
@@ -252,7 +248,6 @@ def run_tilelang_copy_with_stride(M=1024, N=1024, NN=2048, block_M=128, block_N=
     kernel = tilelang.compile(
         program,
         out_idx=[1],
-        pass_configs={tilelang.PassConfigKey.TL_DISABLE_WARP_SPECIALIZED: True},
     )
     if isinstance(NN, T.Var):
         NN = N * 2
@@ -286,7 +281,6 @@ def run_tilelang_copy_bufferload(num_tokens=128, dtype=T.float16):
     tilelang.compile(
         program,
         out_idx=[1],
-        pass_configs={tilelang.PassConfigKey.TL_DISABLE_WARP_SPECIALIZED: True},
     )
 
 
@@ -313,7 +307,6 @@ def run_tilelang_copy_bufferload_cross_dtype(num_tokens=128, index_dtype=T.int64
     kernel = tilelang.compile(
         program,
         out_idx=[1],
-        pass_configs={tilelang.PassConfigKey.TL_DISABLE_WARP_SPECIALIZED: True},
     )
     # Keep the range within the (possibly narrow) index dtype.
     hi = 30000 if index_dtype == T.int16 else 1_000_000
@@ -348,7 +341,6 @@ def run_tilelang_copy_buffer_load_with_parallel(M=1024, N=1024, block_M=128, blo
     kernel = tilelang.compile(
         program,
         out_idx=[1],
-        pass_configs={tilelang.PassConfigKey.TL_DISABLE_WARP_SPECIALIZED: True},
     )
     a = torch.randn(M, N, device="cuda", dtype=getattr(torch, dtype))
     b = kernel(a)
@@ -377,7 +369,6 @@ def run_tilelang_copy_shape_mismatched(M=1024, N=1024, dtype=T.float16):
     kernel = tilelang.compile(
         program,
         out_idx=[1],
-        pass_configs={tilelang.PassConfigKey.TL_DISABLE_WARP_SPECIALIZED: True},
     )
     a = torch.randn(M, N, device="cuda", dtype=getattr(torch, dtype))
     b = kernel(a)

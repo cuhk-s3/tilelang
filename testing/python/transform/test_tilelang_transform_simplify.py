@@ -3,7 +3,6 @@ from tilelang import tvm as tvm
 import tilelang as tl
 import tilelang.language as T
 import tilelang.testing
-from tilelang.transform import PassConfigKey
 
 from tvm import te, tirx
 import pytest
@@ -20,15 +19,9 @@ def buffer_pair(shape=(16,)):
     )
 
 
-def simplify_and_compare(before, expected, config=None):
+def simplify_and_compare(before, expected):
     """Helper function to run simplify pass and compare results."""
-    if config is None:
-        config = {}
-
-    full_config = {PassConfigKey.TL_SIMPLIFY.value: config}
-
-    with tvm.transform.PassContext(config=full_config):
-        after = tl.transform.Simplify()(before)
+    after = tl.transform.Simplify()(before)
 
     # Compare bodies only, ignoring function name differences
     # Use map_free_vars=True to allow mapping of free variables (function parameters)
@@ -478,140 +471,28 @@ def test_conditional_floor_mod():
     simplify_and_compare(mod_before, mod_expected)
 
 
-def test_simplify_rhs_of_boolean_and_using_lhs():
-    """Boolean expressions can introduce contexts."""
-
-    @T.prim_func
-    def before(A: T.Buffer(1, "bool"), n: T.int32):
-        A[0] = n < 5 and n < 10
-
-    @T.prim_func
-    def expected(A: T.Buffer(1, "bool"), n: T.int32):
-        A[0] = n < 5
-
-    mod_before = tvm.IRModule({"main": before})
-    mod_expected = tvm.IRModule({"main": expected})
-    simplify_and_compare(mod_before, mod_expected, {PassConfigKey.TL_SIMPLIFY_APPLY_CONSTRAINTS_TO_BOOLEAN_BRANCHES.value: True})
-
-
-def test_simplify_lhs_of_boolean_and_using_rhs():
-    """Boolean expressions can introduce contexts for their arguments."""
-
-    @T.prim_func
-    def before(A: T.Buffer(1, "bool"), n: T.int32):
-        A[0] = n < 10 and n < 5
-
-    @T.prim_func
-    def expected(A: T.Buffer(1, "bool"), n: T.int32):
-        A[0] = n < 5
-
-    mod_before = tvm.IRModule({"main": before})
-    mod_expected = tvm.IRModule({"main": expected})
-    simplify_and_compare(mod_before, mod_expected, {PassConfigKey.TL_SIMPLIFY_APPLY_CONSTRAINTS_TO_BOOLEAN_BRANCHES.value: True})
-
-
-def test_simplify_rhs_of_boolean_or_using_lhs():
-    """Boolean expressions can introduce contexts."""
-
-    @T.prim_func
-    def before(A: T.Buffer(1, "bool"), n: T.int32):
-        A[0] = n < 10 or n < 5
-
-    @T.prim_func
-    def expected(A: T.Buffer(1, "bool"), n: T.int32):
-        A[0] = n < 10
-
-    mod_before = tvm.IRModule({"main": before})
-    mod_expected = tvm.IRModule({"main": expected})
-    simplify_and_compare(mod_before, mod_expected, {PassConfigKey.TL_SIMPLIFY_APPLY_CONSTRAINTS_TO_BOOLEAN_BRANCHES.value: True})
-
-
-def test_simplify_lhs_of_boolean_or_using_rhs():
-    """Boolean expressions can introduce contexts for their arguments."""
-
-    @T.prim_func
-    def before(A: T.Buffer(1, "bool"), n: T.int32):
-        A[0] = n < 5 or n < 10
-
-    @T.prim_func
-    def expected(A: T.Buffer(1, "bool"), n: T.int32):
-        A[0] = n < 10
-
-    mod_before = tvm.IRModule({"main": before})
-    mod_expected = tvm.IRModule({"main": expected})
-    simplify_and_compare(mod_before, mod_expected, {PassConfigKey.TL_SIMPLIFY_APPLY_CONSTRAINTS_TO_BOOLEAN_BRANCHES.value: True})
-
-
-def test_simplify_conditional_using_buffer_value():
-    """Simplify a conditional using the known value in the buffer."""
-
+def test_simplify_preserves_buffer_dependent_condition():
     @T.prim_func
     def before(A: T.Buffer(1, "int32")):
         A[0] = 0
         if A[0] == 0:
             A[0] = 42
 
-    @T.prim_func
-    def expected(A: T.Buffer(1, "int32")):
-        A[0] = 0
-        A[0] = 42
-
     mod_before = tvm.IRModule({"main": before})
-    mod_expected = tvm.IRModule({"main": expected})
-    simplify_and_compare(mod_before, mod_expected, {PassConfigKey.TL_SIMPLIFY_PROPAGATE_KNOWNS_TO_PROVE_CONDITIONAL.value: True})
+    simplify_and_compare(mod_before, mod_before)
 
 
-def test_simplify_non_conditional():
-    """Propagate a known value to later expressions."""
-
-    @T.prim_func
-    def before(A: T.Buffer(1, "int32")):
-        A[0] = 0
-        A[0] = A[0] + 1
-
-    @T.prim_func
-    def expected(A: T.Buffer(1, "int32")):
-        A[0] = 0
-        A[0] = 1
-
-    mod_before = tvm.IRModule({"main": before})
-    mod_expected = tvm.IRModule({"main": expected})
-    simplify_and_compare(mod_before, mod_expected, {PassConfigKey.TL_SIMPLIFY_PROPAGATE_KNOWNS_TO_SIMPLIFY_EXPRESSIONS.value: True})
-
-
-def test_suppress_simplify_non_conditional():
-    """Propagate a known value to later expressions - disabled."""
-
+def test_simplify_preserves_buffer_load_in_expression():
     @T.prim_func
     def before(A: T.Buffer(1, "int32")):
         A[0] = 0
         A[0] = A[0] + 1
 
     mod_before = tvm.IRModule({"main": before})
-    simplify_and_compare(mod_before, mod_before, {PassConfigKey.TL_SIMPLIFY_PROPAGATE_KNOWNS_TO_SIMPLIFY_EXPRESSIONS.value: False})
-
-
-def test_simplify_buffer_store():
-    """Simplification using prior known."""
-
-    @T.prim_func
-    def before(A: T.Buffer(1, "int32")):
-        A[0] = 5
-        A[0] = A[0] + 7
-
-    @T.prim_func
-    def expected(A: T.Buffer(1, "int32")):
-        A[0] = 5
-        A[0] = 12
-
-    mod_before = tvm.IRModule({"main": before})
-    mod_expected = tvm.IRModule({"main": expected})
-    simplify_and_compare(mod_before, mod_expected, {PassConfigKey.TL_SIMPLIFY_PROPAGATE_KNOWNS_TO_SIMPLIFY_EXPRESSIONS.value: True})
+    simplify_and_compare(mod_before, mod_before)
 
 
 def test_rewrite_as_and_of_ors():
-    """If enabled, rewrite boolean expressions into AND of OR."""
-
     @T.prim_func
     def before(A: T.Buffer(3, "bool")):
         T.evaluate(A[0] or (A[1] and A[2]))
@@ -622,18 +503,7 @@ def test_rewrite_as_and_of_ors():
 
     mod_before = tvm.IRModule({"main": before})
     mod_expected = tvm.IRModule({"main": expected})
-    simplify_and_compare(mod_before, mod_expected, {PassConfigKey.TL_SIMPLIFY_CONVERT_BOOLEAN_TO_AND_OF_ORS.value: True})
-
-
-def test_suppress_rewrite_as_and_of_ors():
-    """Only rewrite into AND of OR when allowed."""
-
-    @T.prim_func
-    def before(A: T.Buffer(3, "bool")):
-        T.evaluate(A[0] or (A[1] and A[2]))
-
-    mod_before = tvm.IRModule({"main": before})
-    simplify_and_compare(mod_before, mod_before, {PassConfigKey.TL_SIMPLIFY_CONVERT_BOOLEAN_TO_AND_OF_ORS.value: False})
+    simplify_and_compare(mod_before, mod_expected)
 
 
 def test_buffer_shape_constraint():
@@ -654,9 +524,7 @@ def test_buffer_shape_constraint():
     simplify_and_compare(mod_before, mod_expected)
 
 
-def test_tilelang_enable_simplify_let_inline_true():
-    """Test that let statements are inlined when tilelang_enable_simplify_let_inline=True (default)."""
-
+def test_simplify_inlines_pure_integer_bind():
     @T.prim_func
     def before(A: T.Buffer((16,), "int32")):
         for i in T.serial(16):
@@ -670,22 +538,7 @@ def test_tilelang_enable_simplify_let_inline_true():
 
     mod_before = tvm.IRModule({"main": before})
     mod_expected = tvm.IRModule({"main": expected})
-    # Default behavior: let statements are inlined
-    simplify_and_compare(mod_before, mod_expected, {PassConfigKey.TL_SIMPLIFY_ENABLE_LET_INLINE.value: True})
-
-
-def test_tilelang_enable_simplify_let_inline_false():
-    """Test that let statements are NOT inlined when tilelang_enable_simplify_let_inline=False."""
-
-    @T.prim_func
-    def before(A: T.Buffer((16,), "int32")):
-        for i in T.serial(16):
-            x = i + 1
-            A[i] = x
-
-    mod_before = tvm.IRModule({"main": before})
-    # When disabled, let statements should be preserved (before == after)
-    simplify_and_compare(mod_before, mod_before, {PassConfigKey.TL_SIMPLIFY_ENABLE_LET_INLINE.value: False})
+    simplify_and_compare(mod_before, mod_expected)
 
 
 def test_simplify_removes_unused_macro_argument(capfd):

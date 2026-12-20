@@ -7,7 +7,7 @@ from tilelang.cuda import driver
 from tilelang.profiler import do_bench
 
 
-@tilelang.jit(pass_configs={tilelang.PassConfigKey.TL_ENABLE_AUTO_WARP_SPECIALIZATION: "role_based"})
+@tilelang.jit
 def gemm(
     A,
     B,

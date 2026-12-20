@@ -7,7 +7,6 @@ from tilelang.profiler import do_bench
 @tilelang.jit(
     pass_configs={
         tilelang.PassConfigKey.TL_DISABLE_TMA_LOWER: True,
-        tilelang.PassConfigKey.TL_DISABLE_WARP_SPECIALIZED: True,
     },
 )
 def matmul(A, B, block_M, block_N, block_K, dtype=T.float16, accum_dtype=T.float32):

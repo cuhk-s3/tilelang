@@ -23,11 +23,7 @@ from examples.kpool.example_glm53_kpool_compress import (
 from tilelang.language.fp8 import determine_fp8_type, determine_torch_fp8_type
 
 
-@tilelang.jit(
-    pass_configs={
-        tilelang.PassConfigKey.TL_DISABLE_WARP_SPECIALIZED: True,
-    }
-)
+@tilelang.jit
 def glm53_kpool_seed_tail_kernel(
     pool_size: int = GLM53_POOL_SIZE,
     head_dim: int = GLM53_HEAD_DIM,
@@ -75,11 +71,7 @@ def glm53_kpool_seed_tail_kernel(
     return main
 
 
-@tilelang.jit(
-    pass_configs={
-        tilelang.PassConfigKey.TL_DISABLE_WARP_SPECIALIZED: True,
-    }
-)
+@tilelang.jit
 def glm53_kpool_decode_tail_kernel(
     next_n: int,
     pool_size: int = GLM53_POOL_SIZE,

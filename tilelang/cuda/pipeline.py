@@ -10,10 +10,8 @@ from tilelang.backend.pass_pipeline import PassPipeline
 from tilelang.backend.pass_pipeline.pipeline_utils import (
     LayoutVisual,
     allow_vectorize,
-    should_disable_shared_memory_reuse,
-    should_enable_aggressive_merge,
+    get_buffer_reuse,
     should_enable_race_check,
-    should_force_let_inline,
 )
 from tilelang.contrib.nvcc import (
     get_target_compute_version,
@@ -21,19 +19,13 @@ from tilelang.contrib.nvcc import (
     have_pdl,
     have_tma,
 )
-from tilelang.transform import PassContext
 
 
-def allow_warp_specialized(pass_ctx: PassContext | None = None, target: Target | None = None) -> bool:
+def allow_warp_specialized(target: Target) -> bool:
     # Avoid importing jit.adapter.utils at module import time.
     from tilelang.jit.adapter.utils import is_cuda_target
 
-    if pass_ctx is None:
-        pass_ctx = tilelang.transform.get_pass_context()
-    if (not is_cuda_target(target)) or (not have_tma(target)):
-        return False
-    disable_warp_specialized = pass_ctx.config.get("tl.disable_warp_specialized", False)
-    return not disable_warp_specialized
+    return is_cuda_target(target) and have_tma(target)
 
 
 def module_has_tma(mod: IRModule) -> bool:
@@ -68,14 +60,12 @@ def _module_has_shared_barrier(mod: IRModule) -> bool:
 def CUDAPassPipelineBodyPrologue(mod: IRModule, target: Target) -> IRModule:
     mod = tirx.transform.BindTarget(target)(mod)
     mod = tilelang.transform.MaterializeKernelLaunch(lower_thread_binding=True, default_threads=128)(mod)
+    mod = tilelang.cuda.transform.TileGrouping()(mod)
     mod = tilelang.cuda.transform.ApplyScheduleConfig()(mod)
-    # Record body-bound global bases before optional let inlining obscures
+    # Record body-bound global bases before simplification obscures
     # their provenance. CopyAnalysis consumes this marker for every lowering
     # path, independently of whether warp specialization is enabled.
     mod = tilelang.cuda.transform.AnnotateDeviceBoundTmaCopies()(mod)
-    if should_force_let_inline():
-        # Force-let inline whenever the pass config requests it.
-        mod = tilelang.transform.LetInline()(mod)
     # Add wrapper for single buf store
     mod = tilelang.transform.AddWrapperForSingleBufStore()(mod)
     # Normalize negative indices to canonical non-negative form
@@ -115,7 +105,7 @@ def CUDAPassPipelineBodyPrologue(mod: IRModule, target: Target) -> IRModule:
     # @CUDA-specific
     # Tile-level warp specialization: runs before layout inference so that
     # producer/consumer split happens at the high-level tile-op IR.
-    # AutoWarpSpecialization: derive a WSSchedule for kernels without one, using the scheduler named by tl.enable_auto_warp_specialization (opt-in; no-op when unset).
+    # Derive a role-based schedule for eligible kernels without an explicit schedule.
     # MaterializeWSSchedule: Materialize a user-provided warp-specialization schedule (T.annotate_ws_schedule).
     # ProducerConsumerWarpSpecialized: The pass classifies copy ops as TMA/cp.async/sync inline. Shared buffers are multi-versioned internally only for functions where the WS transformation actually applies.
     if allow_warp_specialized(target=target):
@@ -261,16 +251,8 @@ def CUDAPassPipelineBody(mod: IRModule, target: Target) -> IRModule:
 
     # MergeSharedMemoryAllocations must be applied after SplitHostDevice
     # because the merged allocation site is at the beginning of each device function
-    reuse = pass_ctx.config.get("tl.buffer_reuse")
-    if reuse is None:
-        enable_aggressive_merge = should_enable_aggressive_merge(pass_ctx=pass_ctx, target=target)
-        disable_reuse = should_disable_shared_memory_reuse(pass_ctx=pass_ctx)
-    else:
-        if reuse not in ("off", "standard", "aggressive"):
-            raise ValueError("tl.buffer_reuse must be 'off', 'standard' or 'aggressive'")
-        enable_aggressive_merge = reuse == "aggressive"
-        disable_reuse = reuse == "off"
-    mod = tilelang.transform.MergeSharedMemoryAllocations(enable_aggressive_merge=enable_aggressive_merge, disable_reuse=disable_reuse)(mod)
+    reuse = get_buffer_reuse(pass_ctx)
+    mod = tilelang.transform.MergeSharedMemoryAllocations(enable_aggressive_merge=reuse == "aggressive", disable_reuse=reuse == "off")(mod)
 
     # @CUDA-specific
     # InjectFenceProxy is a no-op on targets that lack the TMA / async-proxy
@@ -288,7 +270,7 @@ def CUDAPassPipelineBody(mod: IRModule, target: Target) -> IRModule:
 
     mod = tilelang.transform.MergeIfStmt()(mod)
 
-    if allow_warp_specialized(pass_ctx=pass_ctx, target=target):
+    if allow_warp_specialized(target=target):
         mod = tilelang.cuda.transform.AnnotateWarpGroupRegAlloc()(mod)
 
     mod = tilelang.transform.MakePackedAPI()(mod)

@@ -22,43 +22,6 @@ class PassConfigKey(StrEnum):
 
     # TileLang specific configs: TL_XX
 
-    TL_SIMPLIFY = "tl.Simplify"
-    """Configuration for TileLang simplification passes.
-
-    This is a dict-based config with the following options:
-    - transitively_prove_inequalities: bool, default False
-    - convert_boolean_to_and_of_ors: bool, default False
-    - apply_constraints_to_boolean_branches: bool, default False
-    - propagate_knowns_to_prove_conditional: bool, default False
-    - propagate_knowns_to_simplify_expressions: bool, default False
-    - enable_simplify_let_inline: bool, default True
-
-    Usage:
-        with tvm.transform.PassContext(config={
-            "tl.Simplify": {"enable_simplify_let_inline": False}
-        }):
-            mod = tl.transform.Simplify()(mod)
-    """
-
-    # TL_SIMPLIFY sub-config keys
-    TL_SIMPLIFY_TRANSITIVELY_PROVE_INEQUALITIES = "transitively_prove_inequalities"
-    """Enable transitive inequality proving in simplification. Default: False"""
-
-    TL_SIMPLIFY_CONVERT_BOOLEAN_TO_AND_OF_ORS = "convert_boolean_to_and_of_ors"
-    """Convert boolean expressions to AND of ORs form. Default: False"""
-
-    TL_SIMPLIFY_APPLY_CONSTRAINTS_TO_BOOLEAN_BRANCHES = "apply_constraints_to_boolean_branches"
-    """Apply constraints to simplify boolean branches. Default: False"""
-
-    TL_SIMPLIFY_PROPAGATE_KNOWNS_TO_PROVE_CONDITIONAL = "propagate_knowns_to_prove_conditional"
-    """Propagate known values to prove conditionals. Default: False"""
-
-    TL_SIMPLIFY_PROPAGATE_KNOWNS_TO_SIMPLIFY_EXPRESSIONS = "propagate_knowns_to_simplify_expressions"
-    """Propagate known values to simplify expressions. Default: False"""
-
-    TL_SIMPLIFY_ENABLE_LET_INLINE = "enable_simplify_let_inline"
-    """Enable inlining of let statements during simplification. Default: True"""
-
     TL_DISABLE_BUFFER_INIT_CHECK = "tl.disable_buffer_init_check"
     """Disable the buffer-initialization check. Default: False
 
@@ -80,15 +43,8 @@ class PassConfigKey(StrEnum):
     TL_DISABLE_PRELOWER_SEMANTIC_CHECK = "tl.disable_prelower_semantic_check"
     """Disable Python-side pre-lower semantic checks. Default: False"""
 
-    TL_DISABLE_WARP_SPECIALIZED = "tl.disable_warp_specialized"
-    """Disable warp specialization optimization. Default: False"""
-
     TL_ENABLE_AUTO_SCHEDULE = "tl.enable_auto_schedule"
     """Enable Ascend auto scheduling. Default: True."""
-
-    TL_ENABLE_AUTO_WARP_SPECIALIZATION = "tl.enable_auto_warp_specialization"
-    """Name of the automatic warp-specialization scheduler to run (e.g.
-    "role_based"). Default: unset (disabled)."""
 
     # CUDA scheduling overrides managed by cuda.compile_options.schedule.
     TL_NUM_STAGES = "tl.num_stages"
@@ -112,9 +68,6 @@ class PassConfigKey(StrEnum):
     TL_PTXAS_REGISTER_USAGE_LEVEL = "tl.ptxas_register_usage_level"
     """Control how aggressively PTXAS uses registers for optimizations (0 to 10)."""
 
-    TL_PTXAS_ALLOW_EXPENSIVE_OPTIMIZATIONS = "tl.ptxas_allow_expensive_optimizations"
-    """Allow PTXAS to perform optimizations with high compilation cost."""
-
     TL_PTXAS_DEF_LOAD_CACHE = "tl.ptxas_def_load_cache"
     """Set the default cache modifier for global and generic loads."""
 
@@ -133,13 +86,6 @@ class PassConfigKey(StrEnum):
     TL_PTXAS_MAXRREGCOUNT = "tl.ptxas_maxrregcount"
     """Request a per-thread register limit, overriding launch bounds where supported."""
 
-    # These options are unset in PTXAS_VALUES unless explicitly configured.
-    TL_PTXAS_REG_ALLOC_OPT_LEVEL = "tl.ptxas_reg_alloc_opt_level"
-    """Set the experimental, undocumented PTXAS register-allocation optimization level.
-
-    Availability and accepted values depend on the PTXAS version.
-    """
-
     TL_PTXAS_MINNCTAPERSM = "tl.ptxas_minnctapersm"
     """Request a minimum number of thread blocks per SM through PTXAS.
 
@@ -147,29 +93,10 @@ class PassConfigKey(StrEnum):
     unspecified when using this option, since PTXAS otherwise ignores it.
     """
 
-    TL_PTXAS_FMAD = "tl.ptxas_fmad"
-    """Control fused multiply-add contraction. Validate numerical accuracy when tuning."""
-
-    TL_PTXAS_DISABLE_OPTIMIZER_CONSTANTS = "tl.ptxas_disable_optimizer_constants"
-    """Disable PTXAS optimizations of constants."""
-
     TL_PTXAS_OPTIMIZE_FLOAT_ATOMICS = "tl.ptxas_optimize_float_atomics"
     """Enable PTXAS optimizations for floating-point atomics.
 
     Validate floating-point results when enabling this option.
-    """
-
-    TL_PTXAS_DONT_MERGE_BASICBLOCKS = "tl.ptxas_dont_merge_basicblocks"
-    """Prevent PTXAS from merging basic blocks."""
-
-    TL_PTXAS_RETURN_AT_END = "tl.ptxas_return_at_end"
-    """Generate a return instruction at the end of the entry function."""
-
-    TL_PTXAS_FAST_COMPILE = "tl.ptxas_fast_compile"
-    """Select a PTXAS fast compilation level with "0", "min", "mid", or "max".
-
-    Available levels depend on the CUDA version. Leave opt-level unspecified
-    when enabling fast compilation.
     """
 
     TL_CUDA_COMPILER = "tl.cuda_compiler"
@@ -220,9 +147,6 @@ class PassConfigKey(StrEnum):
     same level values.
     """
 
-    TL_CONFIG_INDEX_BITWIDTH = "tl.config_index_bitwidth"
-    """Bitwidth for configuration indices. Default: 32"""
-
     TL_ENABLE_REDUCER_PLAN_VERBOSE = "tl.enable_reducer_plan_verbose"
     """Log each reducer epoch's chosen physical plan (and narrow-plan
     rejection reason) at INFO level during ReducerPlanAndMaterialize.
@@ -237,33 +161,11 @@ class PassConfigKey(StrEnum):
     ``TILELANG_LAYOUT_COST_MODEL`` environment variable supplies the
     default. Default: 'register-count'"""
 
-    TL_REDUCER_FORCE_BASELINE = "tl.reducer_force_baseline"
-    """Force the canonical FullParticipant baseline for every reducer epoch,
-    disabling narrow physical plans (compact storage / sub-block collectives).
-
-    Not a workaround for expected narrow-plan bugs: the baseline is the
-    reducer design's always-available reference lowering. Use it for
-    differential testing (forced baseline and auto plan selection must agree
-    numerically), as a field escape hatch if a narrow plan ever miscompiles,
-    and for plan-choice A/B measurement. Default: False"""
-
     TL_DISABLE_TMA_LOWER = "tl.disable_tma_lower"
     """Deprecated flag — prevents plain T.copy() from auto-lowering to TMA store.
 
     Temporarily re-enabled for backward compatibility.
     """
-
-    TL_DISABLE_SAFE_MEMORY_ACCESS = "tl.disable_safe_memory_legalize"
-    """Disable safe memory access optimization. Default: False"""
-
-    TL_DISABLE_VECTORIZE_256 = "tl.disable_vectorize_256"
-    """Disable usage of LDG/STG 256. Default: False"""
-
-    TL_ENABLE_FP32X2_REDUCTION = "tl.enable_fp32x2_reduction"
-    """Enable packed FP32x2 accumulation for CUDA sum and absolute-sum
-    reductions on SM100 and newer GPUs. Per-reduction annotations can still
-    disable the optimization. Setting this to False disables it globally.
-    Default: True"""
 
     TL_ENABLE_ASYNC_COPY = "tl.enable_async_copy"
     """Enable lowering eligible global->shared copies to PTX `cp.async`.
@@ -295,62 +197,17 @@ class PassConfigKey(StrEnum):
     When enabled, converts Ramp-based global buffer load/store to ldg/stg intrinsics.
     Default: False"""
 
-    TL_ENABLE_LOWER_LDGSTG_PREDICATED = "tl.enable_lower_ldgstg_predicated"
-    """Enable predicated LDG/STG lowering.
-    When True, predicated loads (if_then_else with else=0) and
-    predicated stores (IfThenElse with empty then case) are lowered to
-    ldg/stg intrinsics. Default: False"""
-
     TL_ENABLE_VECTORIZE_PLANNER_VERBOSE = "tl.enable_vectorize_planner_verbose"
     """Enable verbose output for vectorize planner. When enabled, prints detailed
     information about each buffer's inferred vector size and which buffer determines
     the final vectorization factor. Useful for debugging vectorization issues.
     Default: False"""
 
-    TL_DISABLE_WGMMA = "tl.disable_wgmma"
-    """Disable usage of Hopper WGMMA. Default: False"""
-
     TL_DEBUG_MERGE_SHARED_MEMORY_ALLOCATIONS = "tl.debug_merge_shared_memory_allocations"
     """Enable debug information for merge shared memory allocations. Default: False"""
 
-    TL_ENABLE_AGGRESSIVE_SHARED_MEMORY_MERGE = "tl.enable_aggressive_shared_memory_merge"
-    """Enable aggressive merge of shared memory allocations. Default: False"""
-
-    TL_DISABLE_SHARED_MEMORY_REUSE = "tl.disable_shared_memory_reuse"
-    """Disable shared memory reuse planning in MergeSharedMemoryAllocations.
-    When enabled, shared memory allocations are still merged into a single
-    allocation but each buffer gets its own dedicated region without lifetime-based
-    reuse. Default: False"""
-
-    TL_DISABLE_SHUFFLE_ELECT = "tl.disable_shuffle_elect"
-    """Disable shuffle election optimization. Default: False"""
-
     TL_DISABLE_LOOP_UNSWITCHING = "tl.disable_loop_unswitching"
     """Disable loop unswitching optimization. Default: False"""
-
-    TL_LOOP_UNSWITCHING_ALLOW_NON_TRIVIAL_ELSE = "tl.loop_unswitching_allow_non_trivial_else"
-    """Allow loop unswitching even when the else-version of the loop body has side effects.
-
-    This is more aggressive and may increase code size. Default: False.
-    """
-
-    TL_IF_STMT_BINDING_INLINE_REPLAYABLE_BINDS = "tl.if_stmt_binding_inline_replayable_binds"
-    """Inline replayable scalar Bind statements while distributing if conditions.
-
-    When True (default), IfStmtBinding may rewrite a guarded sequence such as
-    ``if cond: idx = ids[i]; copy(idx); gemm()`` into separately guarded
-    statements with ``idx`` substituted at each use, provided the Bind does not
-    read a buffer written inside the same guarded body. This exposes copy and
-    compute statements to pipeline planning while preserving non-replayable
-    Bind scopes.
-    """
-
-    TL_DISABLE_THREAD_STORAGE_SYNC = "tl.disable_thread_storage_sync"
-    """Disable thread storage synchronization pass. When enabled, disables the
-    automatic insertion of thread synchronization barriers (e.g., __syncthreads())
-    for shared memory access coordination. This can be useful for performance
-    optimization in cases where manual synchronization is preferred or when
-    synchronization is not needed. Default: False"""
 
     TL_CPU_PARALLEL = "tl.cpu_parallel"
     """Enable OpenMP parallelization of grid loops for CPU targets.
@@ -377,9 +234,6 @@ class PassConfigKey(StrEnum):
     small grids serial.
     """
 
-    TL_FORCE_LET_INLINE = "tl.force_let_inline"
-    """Force TileLang to inline let bindings during simplification. Default: False"""
-
     TL_AST_PRINT_ENABLE = "tl.ast_print_enable"
     """Enable TIR AST printing for debugging purposes. Default: False"""
 
@@ -390,43 +244,6 @@ class PassConfigKey(StrEnum):
     """Layout visualization formats.
     Acceptable values: "pdf", "png", "svg", "all"
 
-    """
-
-    TL_STORAGE_REWRITE_DETECT_INPLACE = "tl.storage_rewrite_detect_inplace"
-    """Control StorageRewrite inplace detection.
-
-    When False (default) StorageRewrite keeps distinct temporaries for patterns
-    such as `dst[i] = f(src[i])`, avoiding implicit aliasing:
-
-    ```
-    read_buf = T.alloc_buffer((1,), T.int32, scope="local.var")
-    write_buf = T.alloc_buffer((1,), T.int32, scope="local.var")
-    write_buf[0] = read_buf[0] * 2
-    f(write_buf[0])
-    ```
-
-    Setting the flag to True allows StorageRewrite to reuse the `read` buffer
-    for the write when it can prove the update is safely inplace, producing IR
-    like:
-
-    ```
-    read_buf = T.alloc_buffer((1,), T.int32, scope="local.var")
-    read_buf[0] = read_buf[0] * 2
-    f(read_buf[0])
-    ```
-
-    This reduces local memory usage but introduces aliasing between the buffers.
-
-    Usage:
-
-    ```python
-    from tilelang.transform import PassContext, PassConfigKey
-
-    with PassContext(
-        config={PassConfigKey.TL_STORAGE_REWRITE_DETECT_INPLACE.value: True}
-    ):
-        mod = tilelang.transform.StorageRewrite()(mod)
-    ```
     """
 
     # TIR related configs: TIR_XX
@@ -446,14 +263,8 @@ class PassConfigKey(StrEnum):
     TIR_DISABLE_VECTORIZE = "tirx.disable_vectorize"
     """Disable vectorization optimization. Default: False"""
 
-    TIR_USE_ASYNC_COPY = "tirx.use_async_copy"
-    """Enable asynchronous memory copy operations. Default: True"""
-
     TIR_ENABLE_DEBUG = "tirx.enable_debug"
     """Enable debug information in generated code. Default: False"""
-
-    TIR_MERGE_STATIC_SMEM = "tirx.merge_static_smem"
-    """Merge static shared memory allocations. Default: True"""
 
     TIR_ADD_LOWER_PASS = "tirx.add_lower_pass"
     """Additional lowering passes to be applied. Default: None"""
@@ -509,10 +320,7 @@ def normalize_pass_configs(pass_configs: dict[str | PassConfigKey, Any] | None) 
             warnings.warn(_DEPRECATED_PASS_CONFIG_MESSAGES[normalized_key], DeprecationWarning, stacklevel=3)
             warned_keys.add(normalized_key)
 
-    # Inject the centrally managed initial-TIR defaults before the config is
-    # used for lowering or cache-key construction. The helper preserves every
-    # explicit value, including partial nested ``tl.Simplify`` and
-    # ``tl.UnrollLoop`` dictionaries.
+    # Merge partial tl.UnrollLoop overrides before lowering and cache lookup.
     normalized.update(get_tir_options(normalized))
 
     # Inject compiler-wide defaults for options that affect generated kernel

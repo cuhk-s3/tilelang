@@ -14,7 +14,7 @@ import tilelang.testing
 
 
 def make_kernel(reduce_threads, dtype, reduce_op, reduce_id):
-    @tl.jit(pass_configs={tl.PassConfigKey.TL_DISABLE_TMA_LOWER: True, tl.PassConfigKey.TL_DISABLE_WARP_SPECIALIZED: True})
+    @tl.jit(pass_configs={tl.PassConfigKey.TL_DISABLE_TMA_LOWER: True})
     def kernel(A):
         K = T.const("K")
         A: T.Tensor((K,), dtype)

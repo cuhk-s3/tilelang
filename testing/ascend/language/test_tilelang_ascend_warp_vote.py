@@ -49,7 +49,6 @@ def test_ascend_warp_vote_correctness(mask):
         out_idx=[1, 2, 3, 4, 5],
         pass_configs={
             tilelang.PassConfigKey.TL_ENABLE_AUTO_SCHEDULE: False,
-            tilelang.PassConfigKey.TL_DISABLE_THREAD_STORAGE_SYNC: True,
         },
     )
     assert "#include <simt_api/cooperative_groups.h>" in kernel.get_kernel_source()

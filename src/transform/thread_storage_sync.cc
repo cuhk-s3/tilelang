@@ -1840,6 +1840,41 @@ private:
     }
     return false;
   }
+  // Unrolled fragment stores often differ only in their position within a
+  // repeated tile. Their full address intervals overlap, while their residues
+  // modulo the tile stride are disjoint. Check those bounds before asking Z3
+  // to solve the two-thread address equality with floor divisions and swizzles.
+  bool CanProveDisjointModulo(const PrimExpr &lhs, const PrimExpr &rhs,
+                              arith::Analyzer *analyzer) {
+    std::vector<int64_t> strides;
+    auto collect_stride = [&](const ObjectRef &node) {
+      if (const auto *mul = node.as<MulNode>()) {
+        for (const PrimExpr &factor : {mul->a, mul->b}) {
+          if (const auto *value = factor.as<IntImmNode>();
+              value != nullptr && value->value > 1) {
+            strides.push_back(value->value);
+          }
+        }
+      }
+    };
+    PostOrderVisit(lhs, collect_stride);
+    PostOrderVisit(rhs, collect_stride);
+    std::sort(strides.begin(), strides.end(), std::greater<int64_t>());
+    strides.erase(std::unique(strides.begin(), strides.end()), strides.end());
+    for (int64_t stride : strides) {
+      PrimExpr modulus = make_const(lhs.dtype(), stride);
+      auto lhs_bound = analyzer->const_int_bound(
+          analyzer->Simplify(floormod(lhs, modulus)));
+      auto rhs_bound = analyzer->const_int_bound(
+          analyzer->Simplify(floormod(rhs, modulus)));
+      if (lhs_bound->max_value < rhs_bound->min_value ||
+          rhs_bound->max_value < lhs_bound->min_value) {
+        return true;
+      }
+    }
+    return false;
+  }
+
   void print_access_tentry(const AccessEntry &access,
                            bool print_constr = false) {
     std::ostringstream output;
@@ -2182,6 +2217,8 @@ private:
         }
         ICHECK(prev_indice_bytes.dtype() == curr_indice_bytes.dtype());
         provably_disjoint =
+            CanProveDisjointModulo(prev_indice_bytes, curr_indice_bytes,
+                                   &analyzer) ||
             analyzer.CanProve(tirx::NE(prev_indice_bytes, curr_indice_bytes));
       } else {
         try {
@@ -2334,12 +2371,6 @@ ThreadSync(const ffi::Variant<String, Array<String>> &storage_scope) {
   }
   auto pass_func = [sync_scopes = std::move(sync_scopes)](
                        PrimFunc f, const IRModule &m, const PassContext &ctx) {
-    // Check if thread storage sync is disabled
-    bool disable_syncthreads =
-        ctx->GetConfig(kDisableThreadStorageSync, Bool(false)).value()->value;
-    if (disable_syncthreads) {
-      return f;
-    }
     String policy = "auto";
     if (auto configured = ctx->GetConfig<String>(kScheduleSynchronization)) {
       auto target = f->GetAttr<Target>(tvm::attr::kTarget);

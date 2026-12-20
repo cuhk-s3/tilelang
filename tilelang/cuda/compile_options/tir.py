@@ -14,38 +14,9 @@ TIR_VALUES: dict[str, int | bool | None] = {
     "auto_max_extent": 4,
     "explicit_unroll": True,
     "unroll_local_access": False,
-    # tl.Simplify
-    "transitively_prove_inequalities": False,
-    "convert_boolean_to_and_of_ors": True,
-    "apply_constraints_to_boolean_branches": False,
-    "propagate_knowns_to_prove_conditional": False,
-    "propagate_knowns_to_simplify_expressions": False,
-    "enable_simplify_let_inline": True,
-    # Inlining
-    "force_let_inline": False,
-    "if_stmt_binding_inline_replayable_binds": False,
 }
 
-# Tuples identify fields of a nested pass config. Strings identify scalar options.
-TIR_OPTIONS = {
-    "tl.UnrollLoop": (
-        "auto_max_step",
-        "auto_max_depth",
-        "auto_max_extent",
-        "explicit_unroll",
-        "unroll_local_access",
-    ),
-    "tl.Simplify": (
-        "transitively_prove_inequalities",
-        "convert_boolean_to_and_of_ors",
-        "apply_constraints_to_boolean_branches",
-        "propagate_knowns_to_prove_conditional",
-        "propagate_knowns_to_simplify_expressions",
-        "enable_simplify_let_inline",
-    ),
-    "tl.force_let_inline": "force_let_inline",
-    "tl.if_stmt_binding_inline_replayable_binds": "if_stmt_binding_inline_replayable_binds",
-}
+TIR_OPTIONS = {"tl.UnrollLoop": tuple(TIR_VALUES)}
 
 
 def get_tir_options(pass_configs: Mapping[str, Any] | None = None) -> dict[str, Any]:
@@ -59,18 +30,6 @@ def get_tir_options(pass_configs: Mapping[str, Any] | None = None) -> dict[str, 
     cfg = pass_configs or {}
     options = {}
     for key, names in TIR_OPTIONS.items():
-        if isinstance(names, str):
-            value = cfg.get(key, TIR_VALUES[names])
-            if value is None:
-                continue
-            # A PassContext represents both Bool and Integer as IntImm.
-            if getattr(value, "dtype", None) == "bool":
-                value = bool(value)
-            else:
-                value = getattr(value, "value", value)
-            options[key] = value
-            continue
-
         overrides = cfg.get(key, {})
         if overrides is None:
             continue

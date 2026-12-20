@@ -75,7 +75,6 @@ def _plan_pipeline(config, *, inject=False):
     target = tvm.target.Target({"kind": "cuda", "arch": "sm_90"})
     mod = tvm.IRModule.from_expr(kernel.with_attr("global_symbol", "main"))
     settings = {
-        "tl.enable_auto_warp_specialization": "role_based",
         "tl.UnrollLoop": {"auto_max_extent": 4, "explicit_unroll": True},
         **config,
     }
@@ -168,7 +167,9 @@ def test_tile_grouping(monkeypatch, manual, expected):
     assert f"tl::{expected}()" in source
 
 
-@pytest.mark.parametrize("mode,aggressive,disabled", [("off", False, True), ("standard", False, False), ("aggressive", True, False)])
+@pytest.mark.parametrize(
+    "mode,aggressive,disabled", [(None, False, False), ("off", False, True), ("standard", False, False), ("aggressive", True, False)]
+)
 def test_buffer_reuse_controls_shared_allocation(monkeypatch, mode, aggressive, disabled):
     @T.prim_func
     def kernel(A: T.Tensor((2, 128), T.float32), B: T.Tensor((2, 128), T.float32)):
@@ -190,8 +191,7 @@ def test_buffer_reuse_controls_shared_allocation(monkeypatch, mode, aggressive, 
     monkeypatch.setitem(SCHEDULE_VALUES, "buffer_reuse", mode)
     monkeypatch.setitem(SCHEDULE_VALUES, "coalesced_width", None)
     monkeypatch.setattr(tilelang.transform, "MergeSharedMemoryAllocations", record_merge)
-    with tvm.transform.PassContext(config={"tl.disable_shared_memory_reuse": not disabled}):
-        tilelang.lower(kernel, target=_TARGET)
+    tilelang.lower(kernel, target=_TARGET)
     assert calls == [{"enable_aggressive_merge": aggressive, "disable_reuse": disabled}]
 
 
@@ -315,7 +315,7 @@ def test_per_copy_tma_hints_survive_schedule_config(disable_tma):
             T.copy(S, B, disable_tma=disable_tma, eviction_policy="evict_last")
 
     target = tvm.target.Target({"kind": "cuda", "arch": "sm_90"})
-    with tvm.transform.PassContext(config={"tl.disable_warp_specialized": True, "tl.prefer_instruction": "cp_async"}):
+    with tvm.transform.PassContext(config={"tl.prefer_instruction": "cp_async"}):
         source = tilelang.lower(kernel, target=target).kernel_source
     if disable_tma:
         assert "tl::tma_store" not in source

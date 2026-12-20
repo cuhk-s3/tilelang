@@ -817,16 +817,9 @@ private:
   Map<Var, PrimExpr> annotated_safe_value_by_data_;
 };
 
-// Create a pass that legalizes vectorized loops in the IRModule
 tvm::transform::Pass LegalizeSafeMemoryAccess() {
   using namespace tirx::transform;
-  // Define the transformation function to be applied
-  auto pass_func = [=](PrimFunc f, const IRModule &m, PassContext ctx) {
-    bool disable_safe_memory_legalize =
-        ctx->GetConfig<Bool>(kDisableSafeMemoryLegalize, Bool(false)).value();
-    if (disable_safe_memory_legalize) {
-      return f;
-    }
+  auto pass_func = [](PrimFunc f, const IRModule &, const PassContext &) {
     return SafeMemorysRewriter::Substitute(std::move(f));
   };
   // Create and return a PrimFunc pass with the transformation function

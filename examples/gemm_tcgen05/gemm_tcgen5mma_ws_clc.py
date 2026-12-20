@@ -13,7 +13,7 @@ def get_swizzled_block_idx(tile_id, group_size, m_clusters, cta_id):
     return bx, by
 
 
-@tilelang.jit(pass_configs={tilelang.PassConfigKey.TL_DISABLE_THREAD_STORAGE_SYNC: True})
+@tilelang.jit
 def gemm_clc_persistent_2cta(
     A,
     B,
@@ -172,7 +172,7 @@ def gemm_clc_persistent_2cta(
     return C
 
 
-@tilelang.jit(pass_configs={tilelang.PassConfigKey.TL_DISABLE_THREAD_STORAGE_SYNC: True})
+@tilelang.jit
 def gemm_clc_persistent_2cta_pipelined_clc(
     A,
     B,

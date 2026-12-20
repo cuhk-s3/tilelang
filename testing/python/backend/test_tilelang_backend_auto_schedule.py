@@ -1,4 +1,4 @@
-"""Ascend's boolean scheduling flag and CUDA's scheduler name must coexist."""
+"""Ascend scheduling settings and CUDA scheduling passes can coexist."""
 
 import pytest
 
@@ -26,15 +26,13 @@ def test_ascend_auto_schedule_preserves_boolean_option(enabled):
 
 @tilelang.testing.requires_cuda
 @pytest.mark.parametrize("enabled", [False, True])
-def test_cuda_warp_specialization_and_ascend_auto_schedule_options_coexist(enabled):
+def test_cuda_and_ascend_schedule_passes_coexist(enabled):
     with tilelang.transform.PassContext(
         config={
             tilelang.PassConfigKey.TL_ENABLE_AUTO_SCHEDULE: enabled,
-            tilelang.PassConfigKey.TL_ENABLE_AUTO_WARP_SPECIALIZATION: "role_based",
         }
     ) as context:
         assert bool(allow_autoschedule(context)) is enabled
-        assert context.config[tilelang.PassConfigKey.TL_ENABLE_AUTO_WARP_SPECIALIZATION] == "role_based"
         assert tilelang.ascend.transform.AutoSchedule().info.name == "tl.AutoSchedule"
         assert tilelang.cuda.transform.AutoWarpSpecialization().info.name == "tl.AutoWarpSpecialization"
 

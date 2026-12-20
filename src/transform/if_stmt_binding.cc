@@ -26,8 +26,8 @@ using namespace ffi;
 
 class IfStmtBindingRewriter : public StmtExprMutator {
 public:
-  static PrimFunc Substitute(PrimFunc &f, bool inline_replayable_binds) {
-    auto rewriter = IfStmtBindingRewriter(inline_replayable_binds);
+  static PrimFunc Apply(PrimFunc f) {
+    IfStmtBindingRewriter rewriter;
     for (const auto &[_, buffer] : f->buffer_map) {
       rewriter.buffer_data_to_buffer_.Set(buffer->data, buffer);
     }
@@ -36,9 +36,6 @@ public:
   }
 
 private:
-  explicit IfStmtBindingRewriter(bool inline_replayable_binds)
-      : inline_replayable_binds_(inline_replayable_binds) {}
-
   class IfStmtAccessCollector : public StmtExprVisitor {
   public:
     explicit IfStmtAccessCollector(Map<Var, Buffer> buffer_data_to_buffer)
@@ -157,35 +154,6 @@ private:
     return write_buffers;
   }
 
-  bool IsReplayableBindStmt(const Stmt &stmt,
-                            const BufferSet &write_buffers) const {
-    auto [reads, _] = CollectStmtAccessRegions(stmt);
-    return IsReplayableScalarBind(stmt, reads, write_buffers);
-  }
-
-  PrimExpr
-  RewriteWithReplayableBinds(const PrimExpr &expr,
-                             const Map<Var, PrimExpr> &replayable_binds) const {
-    return replayable_binds.empty() ? expr
-                                    : tirx::Substitute(expr, replayable_binds);
-  }
-
-  Stmt
-  RewriteWithReplayableBinds(const Stmt &stmt,
-                             const Map<Var, PrimExpr> &replayable_binds) const {
-    return replayable_binds.empty() ? stmt
-                                    : tirx::Substitute(stmt, replayable_binds);
-  }
-
-  Stmt RewriteBindWithReplayableBinds(
-      const BindNode *bind, const Map<Var, PrimExpr> &replayable_binds) const {
-    PrimExpr value = RewriteWithReplayableBinds(bind->value, replayable_binds);
-    if (value.same_as(bind->value)) {
-      return GetRef<Stmt>(bind);
-    }
-    return Bind(bind->var, value, bind->span);
-  }
-
   Stmt GuardStmt(const PrimExpr &condition, const Stmt &stmt, Span span) const {
     return IfThenElse(condition, stmt, Stmt(), span);
   }
@@ -216,8 +184,8 @@ private:
     return MakeSeq(std::move(guarded_stmts), span);
   }
 
-  Stmt BindIfStmtLegacy(const Stmt &body, const PrimExpr &condition,
-                        Span span) const {
+  Stmt BindIfStmt(const Stmt &body, const PrimExpr &condition,
+                  Span span) const {
     if (auto seq_stmt = body.as<SeqStmtNode>()) {
       Array<Stmt> guarded_bodies;
       const size_t n = seq_stmt->seq.size();
@@ -241,52 +209,6 @@ private:
     return GuardStmt(condition, body, span);
   }
 
-  Stmt BindIfStmtWithReplayableBindInlining(const Stmt &body,
-                                            const PrimExpr &condition,
-                                            Span span) const {
-    if (!inline_replayable_binds_) {
-      return BindIfStmtLegacy(body, condition, span);
-    }
-    auto seq_stmt = body.as<SeqStmtNode>();
-    if (seq_stmt == nullptr) {
-      return GuardStmt(condition, body, span);
-    }
-
-    const BufferSet write_buffers = CollectWriteBuffers(seq_stmt->seq);
-    Map<Var, PrimExpr> replayable_binds;
-    Array<Stmt> guarded_bodies;
-    Array<Stmt> bind_scope;
-    bool in_bind_scope = false;
-
-    for (const Stmt &stmt : seq_stmt->seq) {
-      if (!in_bind_scope) {
-        if (const auto *bind = stmt.as<BindNode>()) {
-          if (IsReplayableBindStmt(stmt, write_buffers)) {
-            replayable_binds.Set(bind->var, RewriteWithReplayableBinds(
-                                                bind->value, replayable_binds));
-            continue;
-          }
-          bind_scope.push_back(
-              RewriteBindWithReplayableBinds(bind, replayable_binds));
-          in_bind_scope = true;
-          continue;
-        }
-        guarded_bodies.push_back(
-            RewriteWithReplayableBinds(stmt, replayable_binds));
-        continue;
-      }
-      bind_scope.push_back(RewriteWithReplayableBinds(stmt, replayable_binds));
-    }
-
-    if (!bind_scope.empty()) {
-      guarded_bodies.push_back(MakeSeq(std::move(bind_scope), span));
-    }
-    if (guarded_bodies.empty()) {
-      return Evaluate(0, span);
-    }
-    return GuardStmts(guarded_bodies, condition, span);
-  }
-
   Stmt VisitStmt_(const IfThenElseNode *op) final {
     auto condition = VisitExpr(op->condition);
     auto then_case = VisitStmt(op->then_case);
@@ -298,7 +220,7 @@ private:
     ICHECK(then_case.defined()) << "then_case must be defined";
     ICHECK(!else_case.defined()) << "else_case must be undefined";
 
-    return BindIfStmtWithReplayableBindInlining(then_case, condition, op->span);
+    return BindIfStmt(then_case, condition, op->span);
   }
 
   Stmt VisitStmt_(const SeqStmtNode *op) final {
@@ -352,16 +274,12 @@ private:
   }
 
   Map<Var, Buffer> buffer_data_to_buffer_;
-  bool inline_replayable_binds_{true};
 };
 
 using namespace tirx::transform;
 tvm::transform::Pass IfStmtBinding() {
-  auto pass_func = [=](PrimFunc f, const IRModule &m, const PassContext &ctx) {
-    bool inline_replayable_binds =
-        ctx->GetConfig<Bool>(kIfStmtBindingInlineReplayableBinds, Bool(true))
-            .value();
-    return IfStmtBindingRewriter::Substitute(f, inline_replayable_binds);
+  auto pass_func = [](PrimFunc f, const IRModule &, const PassContext &) {
+    return IfStmtBindingRewriter::Apply(std::move(f));
   };
   return CreatePrimFuncPass(pass_func, 0, "tl.IfStmtBinding", {});
 }

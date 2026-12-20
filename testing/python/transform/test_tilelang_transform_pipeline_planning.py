@@ -190,7 +190,7 @@ def test_pipeline_planning_before_after_loop_local_alloc_plan():
     tl.transform.InjectSoftwarePipeline()(mod)
 
 
-def test_pipeline_planning_schedules_guarded_body_after_replayable_bind_inline():
+def test_pipeline_planning_preserves_guarded_bind_scope():
     @T.prim_func
     def before(
         KV: T.Tensor((4, 4), T.bfloat16),
@@ -210,8 +210,9 @@ def test_pipeline_planning_schedules_guarded_body_after_replayable_bind_inline()
     annos = _collect_pipeline_loop_annotations(mod["main"])
     assert len(annos) == 1
     anno = annos[0]
-    assert [int(v) for v in anno["software_pipeline_stage"]] == [0, 1]
-    assert [int(v) for v in anno["software_pipeline_order"]] == [0, 1]
+    # The index binding and both copies share a single guarded scope.
+    assert len(anno["software_pipeline_stage"]) == 1
+    assert [int(v) for v in anno["software_pipeline_order"]] == [0]
     assert "software_pipeline_replayable_scalar_binds" not in anno
     tl.transform.InjectSoftwarePipeline()(mod)
 

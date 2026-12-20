@@ -186,10 +186,7 @@ def _output_offsets(keys, cutoff, scratch, offsets, k):
     offsets[1] = T.max(0, equal_budget - preceding_equal)
 
 
-_PASS_CONFIG = {tilelang.PassConfigKey.TL_DISABLE_THREAD_STORAGE_SYNC: True}
-
-
-@tilelang.jit(pass_configs=_PASS_CONFIG)
+@tilelang.jit
 def _register_topk(m, n, k, dtype, index_dtype, splits=1, threads=256, indirect=False, return_values=True):
     """One register-resident tile; also used for exact hierarchical merging."""
     shard = (n + splits - 1) // splits
@@ -242,7 +239,7 @@ def _prefetch(X, scan, loaded, row, part, shard, blocks, stride, seed, step):
 
 # With automatic thread synchronization disabled, shared-memory liveness does
 # not model outstanding TMA writes. Keep the ring disjoint from radix scratch.
-@tilelang.jit(pass_configs={**_PASS_CONFIG, tilelang.PassConfigKey.TL_DISABLE_SHARED_MEMORY_REUSE: True})
+@tilelang.jit(pass_configs={tilelang.PassConfigKey.TL_BUFFER_REUSE: "off"})
 def _stream_topk(
     m,
     n,

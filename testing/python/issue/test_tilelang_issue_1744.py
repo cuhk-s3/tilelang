@@ -4,9 +4,7 @@ import tilelang.testing
 import tilelang.language as T
 
 
-@tilelang.jit(
-    pass_configs={tilelang.PassConfigKey.TL_DISABLE_WARP_SPECIALIZED: True},
-)
+@tilelang.jit
 def _buggy_kernel(S: T.Tensor((8), T.bfloat16), D: T.Tensor((4, 64), T.bfloat16)):
     with T.Kernel(1, threads=128):
         S_shared = T.alloc_shared((8), T.bfloat16)

@@ -33,11 +33,7 @@ def _fast_pow2(x):
     return T.reinterpret((x + 127) << 23, "float32")
 
 
-@tilelang.jit(
-    pass_configs={
-        tilelang.PassConfigKey.TL_DISABLE_WARP_SPECIALIZED: True,
-    }
-)
+@tilelang.jit
 def glm53_kpool_compress_kernel(
     pool_size: int = GLM53_POOL_SIZE,
     page_size: int = 64,

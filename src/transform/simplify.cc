@@ -4,7 +4,6 @@
  * of TL PrimFunc.
  */
 
-#include "support/check.h"
 #include <tvm/ffi/reflection/accessor.h>
 #include <tvm/ir/cast.h>
 #include <tvm/s_tir/utils.h>
@@ -14,14 +13,12 @@
 #include <tvm/tirx/stmt_functor.h>
 #include <tvm/tirx/transform.h>
 
-#include <optional>
 #include <unordered_set>
 #include <utility>
 
 #include "arith/const_fold.h"
 #include "arith/ir_mutator_with_analyzer.h"
 #include "common/attr.h"
-#include "tir/analysis/control_flow_graph.h"
 #include "tir/analysis/var_use_def_analysis.h"
 
 namespace tvm {
@@ -30,69 +27,6 @@ namespace tl {
 using namespace tirx;
 using namespace ffi;
 using namespace arith;
-
-struct SimplifyConfigNode : public AttrsNodeReflAdapter<SimplifyConfigNode> {
-  bool transitively_prove_inequalities{};
-  bool propagate_knowns_to_prove_conditional{};
-  bool propagate_knowns_to_simplify_expressions{};
-  bool convert_boolean_to_and_of_ors{};
-  bool apply_constraints_to_boolean_branches{};
-  bool enable_simplify_let_inline{true};
-
-  static void RegisterReflection() {
-    namespace refl = reflection;
-    refl::ObjectDef<SimplifyConfigNode>()
-        .def_ro("transitively_prove_inequalities",
-                &SimplifyConfigNode::transitively_prove_inequalities,
-                "If true, simplify conditionals with transitive combinations "
-                "of scoped constraints",
-                refl::DefaultValue(false))
-        .def_ro("propagate_knowns_to_prove_conditional",
-                &SimplifyConfigNode::propagate_knowns_to_prove_conditional,
-                "If true, known buffer values are propagated and used to "
-                "statically prove conditionals",
-                refl::DefaultValue(false))
-        .def_ro("propagate_knowns_to_simplify_expressions",
-                &SimplifyConfigNode::propagate_knowns_to_simplify_expressions,
-                "If true, known buffer values are propagated and used to "
-                "replace BufferLoad wherever "
-                "possible",
-                refl::DefaultValue(false))
-        .def_ro("convert_boolean_to_and_of_ors",
-                &SimplifyConfigNode::convert_boolean_to_and_of_ors,
-                "If true, simplify conditionals into an AND of ORs",
-                refl::DefaultValue(false))
-        .def_ro("apply_constraints_to_boolean_branches",
-                &SimplifyConfigNode::apply_constraints_to_boolean_branches,
-                "If true, simplify each branch of AND/OR under a constraints "
-                "provided by the other "
-                "branch",
-                refl::DefaultValue(false))
-        .def_ro("enable_simplify_let_inline",
-                &SimplifyConfigNode::enable_simplify_let_inline,
-                "If true, inline let statements when possible",
-                refl::DefaultValue(true));
-  }
-  TVM_FFI_DECLARE_OBJECT_INFO_FINAL("tl.transform.SimplifyConfig",
-                                    SimplifyConfigNode, BaseAttrsNode);
-
-  RewriteSimplifier::Extension GetEnabledExtensions() const {
-    RewriteSimplifier::Extension flags = RewriteSimplifier::kNone;
-    if (transitively_prove_inequalities) {
-      flags = RewriteSimplifier::Extension(
-          flags | RewriteSimplifier::kTransitivelyProveInequalities);
-    }
-    if (convert_boolean_to_and_of_ors) {
-      flags = RewriteSimplifier::Extension(
-          flags | RewriteSimplifier::kConvertBooleanToAndOfOrs);
-    }
-    if (apply_constraints_to_boolean_branches) {
-      flags = RewriteSimplifier::Extension(
-          flags | RewriteSimplifier::kApplyConstraintsToBooleanBranches);
-    }
-    return flags;
-  }
-};
 
 std::unordered_set<const BufferNode *>
 CollectUsedBuffers(const PrimFunc &func) {
@@ -416,35 +350,14 @@ private:
 
 } // namespace
 
-class SimplifyConfig : public Attrs {
-public:
-  TVM_FFI_DEFINE_OBJECT_REF_METHODS_NOTNULLABLE(SimplifyConfig, Attrs,
-                                                SimplifyConfigNode);
-};
-TVM_FFI_STATIC_INIT_BLOCK() { SimplifyConfigNode::RegisterReflection(); }
-
-TVM_REGISTER_PASS_CONFIG_OPTION("tl.Simplify", SimplifyConfig);
-
 class StmtSimplifier : public IRMutatorWithAnalyzer {
 public:
-  static PrimFunc
-  Apply(PrimFunc func, Analyzer *analyzer,
-        const Optional<SimplifyConfig> &config_opt = std::nullopt,
-        bool simplify_arguments = false) {
-    auto config = config_opt.value_or(AttrsWithDefaultValues<SimplifyConfig>());
+  static PrimFunc Apply(PrimFunc func, Analyzer *analyzer,
+                        bool simplify_arguments) {
     analyzer->rewrite_simplify.SetEnabledExtensions(
-        config->GetEnabledExtensions());
-
-    std::optional<ControlFlowGraph> touch_pattern = std::nullopt;
-    if (config->propagate_knowns_to_prove_conditional ||
-        config->propagate_knowns_to_simplify_expressions) {
-      touch_pattern = ControlFlowGraph(func->body);
-    }
-
-    std::unordered_set<const VarNode *> used_in_buffer_def =
-        CollectVarsUsedInBufferDefinition(func->body);
-    StmtSimplifier simplifier(analyzer, config, std::move(touch_pattern),
-                              std::move(used_in_buffer_def));
+        RewriteSimplifier::kConvertBooleanToAndOfOrs);
+    StmtSimplifier simplifier(analyzer,
+                              CollectVarsUsedInBufferDefinition(func->body));
     simplifier.MarkBufferMapShapes(func);
     func.CopyOnWrite()->body = simplifier(func->body);
     func = UnusedBindRemover::Apply(std::move(func));
@@ -521,27 +434,17 @@ private:
   };
 
   explicit StmtSimplifier(
-      Analyzer *analyzer, SimplifyConfig config,
-      std::optional<ControlFlowGraph> touch_pattern,
+      Analyzer *analyzer,
       std::unordered_set<const VarNode *> used_in_buffer_def)
-      : IRMutatorWithAnalyzer(analyzer), config_(std::move(config)),
-        touch_pattern_(std::move(touch_pattern)),
+      : IRMutatorWithAnalyzer(analyzer),
         used_in_buffer_def_(std::move(used_in_buffer_def)) {}
 
   using Parent = IRMutatorWithAnalyzer;
   using Parent::VisitExpr_;
-  using Parent::VisitStmt;
   using Parent::VisitStmt_;
 
   PrimExpr VisitExpr(const PrimExpr &expr) final {
-    PrimExpr simplified;
-    if (config_->propagate_knowns_to_simplify_expressions) {
-      simplified = touch_pattern_->SimplifyInContext(
-          expr, current_stmt_.value(), analyzer_);
-    } else {
-      simplified = analyzer_->Simplify(expr);
-    }
-
+    PrimExpr simplified = analyzer_->Simplify(expr);
     ContextSingletonFloorDivFolder folder(analyzer_);
     PrimExpr folded = folder.Fold(simplified);
     if (!folded.same_as(simplified)) {
@@ -550,16 +453,6 @@ private:
       return analyzer_->Simplify(folded);
     }
     return simplified;
-  }
-
-  Stmt Simplify(Stmt stmt) { return operator()(std::move(stmt)); }
-
-  Stmt VisitStmt(const Stmt &stmt) override {
-    Optional<Stmt> cache = this->current_stmt_;
-    this->current_stmt_ = stmt;
-    Stmt output = Parent::VisitStmt(stmt);
-    this->current_stmt_ = std::move(cache);
-    return output;
   }
 
   Stmt VisitStmt_(const ForNode *op) final {
@@ -574,8 +467,6 @@ private:
   }
 
   bool CanInlineBind(const BindNode *op) {
-    if (!config_->enable_simplify_let_inline)
-      return false;
     if (is_const_number(op->value))
       return true;
     if (op->value.as<VarNode>())
@@ -734,20 +625,9 @@ private:
     return true;
   }
 
-  /* \brief Internal utility for checking conditionals
-   *
-   * Uses more aggressive optimization, such as performing additional
-   * inlining and tracking known buffer values.
-   */
   Optional<Bool> ProveCondition(PrimExpr condition) const {
     condition = Substitute(condition, non_inlined_bindings_);
-    if (config_->propagate_knowns_to_prove_conditional) {
-      ICHECK(touch_pattern_.has_value());
-      condition = touch_pattern_->SimplifyInContext(
-          condition, current_stmt_.value(), analyzer_);
-    } else {
-      condition = analyzer_->Simplify(condition);
-    }
+    condition = analyzer_->Simplify(condition);
     if (const int64_t *as_int = as_const_int(condition)) {
       return Bool(*as_int);
     } else {
@@ -761,11 +641,7 @@ private:
     }
   }
 
-  SimplifyConfig config_;
-  std::optional<ControlFlowGraph> touch_pattern_;
-
   Map<Var, PrimExpr> non_inlined_bindings_;
-  Optional<Stmt> current_stmt_{std::nullopt};
   std::unordered_set<const VarNode *> used_in_buffer_def_;
   std::unordered_set<const VarNode *> used_vars_;
   std::unordered_set<const BufferNode *> used_buffers_;
@@ -774,11 +650,10 @@ private:
 using namespace tirx::transform;
 
 tvm::transform::Pass Simplify(bool simplify_arguments = true) {
-  auto pass_func = [=](PrimFunc f, const IRModule &m, PassContext ctx) {
+  auto pass_func = [simplify_arguments](PrimFunc f, const IRModule &,
+                                        PassContext) {
     arith::Analyzer analyzer;
-    auto cfg = ctx->GetConfig<SimplifyConfig>("tl.Simplify");
-    return StmtSimplifier::Apply(std::move(f), &analyzer, cfg,
-                                 simplify_arguments);
+    return StmtSimplifier::Apply(std::move(f), &analyzer, simplify_arguments);
   };
   return CreatePrimFuncPass(pass_func, 0, "tl.Simplify", {});
 }

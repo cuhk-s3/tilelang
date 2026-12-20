@@ -1,8 +1,6 @@
 /*!
  * \file merge_shared_memory_allocations.cc
- * \brief Each GPU kernel is allowed to have only one dynamic or static shared
- * memory allocation. This pass merges multiple TIR-level dynamic or static
- * shared memory allocations into one allocation.
+ * \brief Merge dynamic shared memory allocations into a single allocation.
  */
 #include "support/check.h"
 #include <tvm/ir/cast.h>
@@ -47,13 +45,6 @@ static bool IsDynamicSharedMemory(Var buffer_var) {
          storage_scope.tag == ".dyn";
 }
 
-static bool IsStaticSharedMemory(Var buffer_var) {
-  StorageScope storage_scope =
-      runtime::StorageScope::Create(GetPtrStorageScope(std::move(buffer_var)));
-  return storage_scope.rank == runtime::StorageRank::kShared &&
-         storage_scope.tag.empty();
-}
-
 // Scalar packed NVFP4 stores two logical elements per byte, and its buffer
 // shapes are expressed in logical elements.  Storage sizing is handled by the
 // shared GetBufferStorageSizeBytes helper; the byte-offset -> logical-index
@@ -82,17 +73,12 @@ public:
   void VisitStmt_(const AllocBufferNode *op) final {
     if (IsDynamicSharedMemory(op->buffer->data)) {
       dyn_shmem_allocs_[op->buffer->data.get()] = op;
-    } else if (IsStaticSharedMemory(op->buffer->data)) {
-      static_shmem_allocs_[op->buffer->data.get()] = op;
     }
     StmtExprVisitor::VisitStmt_(op);
   }
   // The dynamic mapping from the original buffer var to its allocate
   std::unordered_map<const VarNode *, const AllocBufferNode *>
       dyn_shmem_allocs_;
-  // The static mapping from the original buffer var to its allocate
-  std::unordered_map<const VarNode *, const AllocBufferNode *>
-      static_shmem_allocs_;
 };
 
 // Find a linear pattern of storage access
@@ -111,10 +97,8 @@ public:
 class SharedMemLinearAccessPatternFinder final : public StmtExprVisitor {
 public:
   explicit SharedMemLinearAccessPatternFinder(
-      bool is_dynamic = true, bool enable_aggressive_merge = false,
-      bool verbose = false)
-      : is_dynamic_(is_dynamic),
-        enable_aggressive_merge_(enable_aggressive_merge), verbose_(verbose) {}
+      bool enable_aggressive_merge = false, bool verbose = false)
+      : enable_aggressive_merge_(enable_aggressive_merge), verbose_(verbose) {}
   /*! \brief record the touch list of statement. */
   struct StmtEntry {
     // The statement
@@ -166,7 +150,7 @@ public:
     auto it = alloc_info_.find(buf);
     if (it != alloc_info_.end() && it->second.alloc) {
       ICHECK_LT(it->second.level, scope_.size());
-      if (IsAppropriateSharedMemory(GetRef<Var>(buf))) {
+      if (IsDynamicSharedMemory(GetRef<Var>(buf))) {
         // set into scope_.size() - 1 for aggressive memory reuse
         auto enable_aggressive_merge = enable_aggressive_merge_;
         if (enable_aggressive_merge) {
@@ -214,7 +198,7 @@ public:
       // correctly.
       ICHECK_LE(it->second.level, scope_.size())
           << "Load memory in places other than store.";
-      if (IsAppropriateSharedMemory(GetRef<Var>(buf))) {
+      if (IsDynamicSharedMemory(GetRef<Var>(buf))) {
         auto enable_aggressive_merge = enable_aggressive_merge_;
         if (enable_aggressive_merge) {
           scope_[scope_.size() - 1].touched.push_back(buf);
@@ -238,7 +222,7 @@ public:
       // emitted at the allocation level after flattening, so accept them and
       // record the touch for liveness planning.
       ICHECK_LE(it->second.level, scope_.size());
-      if (IsAppropriateSharedMemory(GetRef<Var>(buf))) {
+      if (IsDynamicSharedMemory(GetRef<Var>(buf))) {
         auto enable_aggressive_merge = enable_aggressive_merge_;
         if (enable_aggressive_merge) {
           scope_[scope_.size() - 1].touched.push_back(buf);
@@ -349,13 +333,6 @@ private:
     StmtExprVisitor::VisitStmt(stmt);
   }
 
-  // Wrapper function to determine if the shared memory allocation for a
-  // variable is appropriate.
-  bool IsAppropriateSharedMemory(const Var &var) {
-    return is_dynamic_ ? IsDynamicSharedMemory(var) : IsStaticSharedMemory(var);
-  }
-  // Whether do dynamic analysis.
-  bool is_dynamic_{true};
   // Whether do aggressive merge.
   bool enable_aggressive_merge_{false};
   // Whether do verbose logging.
@@ -455,27 +432,19 @@ public:
   explicit SharedMemoryRewriter(
       const std::unordered_map<const VarNode *, const AllocBufferNode *>
           &shmem_allocs,
-      bool is_dynamic = true, bool verbose = false, int align_bytes = 0,
-      bool preserve_aliases = true)
-      : is_dynamic_{is_dynamic}, shmem_allocs_{shmem_allocs}, verbose_{verbose},
-        align_bytes_{align_bytes}, preserve_aliases_{preserve_aliases} {
-    if (!is_dynamic) {
-      merged_buf_var_ =
-          Var("buf_shmem", PointerType(PrimType(DataType::UInt(8)), "shared"));
-    }
-  }
+      bool verbose = false, int align_bytes = 0, bool preserve_aliases = true)
+      : verbose_(verbose), align_bytes_(align_bytes),
+        shmem_allocs_(shmem_allocs), preserve_aliases_(preserve_aliases) {}
 
   /*!
    * \brief plan the memory reuse for all the buffer allocated in the statement
    * \param stmt the statement
    */
-  void PlanReuse(const Stmt &stmt, bool is_dynamic = true,
-                 bool enable_aggressive_merge = false, bool verbose = false,
-                 bool disable_reuse = false,
+  void PlanReuse(const Stmt &stmt, bool enable_aggressive_merge = false,
+                 bool verbose = false, bool disable_reuse = false,
                  const std::unordered_map<const VarNode *, int>
                      &explicit_alignments = {}) {
-    SharedMemLinearAccessPatternFinder finder(is_dynamic,
-                                              enable_aggressive_merge, verbose);
+    SharedMemLinearAccessPatternFinder finder(enable_aggressive_merge, verbose);
     finder(stmt);
     shmem_alignment_map_ =
         SharedMemoryAlignmentPlanner::Plan(stmt, explicit_alignments);
@@ -600,8 +569,7 @@ private:
 
       if (verbose_) {
 
-        LOG(DEBUG) << "Memory Allocation Plan for "
-                   << (is_dynamic_ ? "Dynamic" : "Static") << " Shared Memory:";
+        LOG(DEBUG) << "Memory Allocation Plan for Dynamic Shared Memory:";
         LOG(DEBUG) << "  Merged Buffer Name: " << merged_buf_var_->name_hint;
         LOG(DEBUG) << "  Total Merged Size: " << merged_alloc_size_ << " bytes";
         LOG(DEBUG) << "  Individual Buffer Allocations:";
@@ -647,7 +615,7 @@ private:
   }
 
   Stmt VisitStmt_(const AllocBufferNode *op) final {
-    if (IsAppropriateSharedMemory(op->buffer->data)) {
+    if (IsDynamicSharedMemory(op->buffer->data)) {
       // In the new flat model, AllocBuffer has no body.
       // Simply remove this node from the tree (its sibling statements
       // will be visited by the SeqStmt visitor).
@@ -678,7 +646,7 @@ private:
   }
 
   template <typename Node> Node VisitBufferAccess(Node node) {
-    if (IsAppropriateSharedMemory(node->buffer->data)) {
+    if (IsDynamicSharedMemory(node->buffer->data)) {
       ICHECK_EQ(node->indices.size(), 1)
           << "MergeSharedMemoryAllocations expects flat memory buffers, "
           << "and is to be run after "
@@ -704,7 +672,7 @@ private:
       return it->second;
     }
 
-    if (IsAppropriateSharedMemory(buffer->data)) {
+    if (IsDynamicSharedMemory(buffer->data)) {
       ICHECK_EQ(buffer->shape.size(), 1)
           << "Buffer " << buffer << " has shape " << buffer->shape << ".  "
           << "MergeSharedMemoryAllocations expects flat memory buffers, "
@@ -726,7 +694,7 @@ private:
       ICHECK_EQ(op->args.size(), 5U);
       DataType dtype = op->args[0].dtype();
       Var buffer = Downcast<Var>(op->args[1]);
-      if (!IsAppropriateSharedMemory(buffer)) {
+      if (!IsDynamicSharedMemory(buffer)) {
         return StmtExprMutator::VisitExpr_(op);
       }
       if (!IsManagedAllocation(buffer)) {
@@ -755,7 +723,7 @@ private:
 
       // tvm_access_ptr(ptype, data, offset, extent, rw_mask)
       Var buffer = Downcast<Var>(dst_access_ptr->args[1]);
-      if (!IsAppropriateSharedMemory(buffer)) {
+      if (!IsDynamicSharedMemory(buffer)) {
         return StmtExprMutator::VisitExpr_(op);
       }
       if (!IsManagedAllocation(buffer)) {
@@ -805,12 +773,6 @@ private:
 
   bool IsManagedAllocation(const Var &buffer_var) {
     return shmem_allocs_.find(buffer_var.get()) != shmem_allocs_.end();
-  }
-
-  // Wrapper function to determine if the shared memory allocation for a
-  // variable is appropriate.
-  bool IsAppropriateSharedMemory(const Var &var) {
-    return is_dynamic_ ? IsDynamicSharedMemory(var) : IsStaticSharedMemory(var);
   }
 
   using StmtEntry = SharedMemLinearAccessPatternFinder::StmtEntry;
@@ -1102,7 +1064,7 @@ private:
         }
       }
       LOG(DEBUG) << "Before reorder kill points, Liveness Analysis Results for "
-                 << (is_dynamic_ ? "Dynamic" : "Static") << " Shared Memory:";
+                    "Dynamic Shared Memory:";
       for (const auto &stmt_key : stmt_keys) {
         auto it = event_map_.find(stmt_key);
         if (it == event_map_.end())
@@ -1265,8 +1227,7 @@ private:
     }
 
     if (verbose_) {
-      LOG(DEBUG) << "Liveness Analysis Results for "
-                 << (is_dynamic_ ? "Dynamic" : "Static") << " Shared Memory:";
+      LOG(DEBUG) << "Liveness Analysis Results for Dynamic Shared Memory:";
       for (const auto &stmt_key : stmt_keys) {
         auto it = event_map_.find(stmt_key);
         if (it == event_map_.end())
@@ -1482,8 +1443,7 @@ private:
     bool overlap_detected = false;
 
     if (verbose_) {
-      LOG(DEBUG) << "Memory Allocation Plan for "
-                 << (is_dynamic_ ? "Dynamic" : "Static") << " Shared Memory:";
+      LOG(DEBUG) << "Memory Allocation Plan for Dynamic Shared Memory:";
       LOG(DEBUG) << "  Total Merged Size (aligned): " << merged_alloc_size_;
       for (const BufInfo &info : buf_infos) {
         const PrimExpr &offset = buffer_byte_offsets_.at(info.var);
@@ -1542,9 +1502,6 @@ private:
     }
   }
 
-  // Whether enable dynamic analysis.
-  bool is_dynamic_{true};
-
   // Whether enable verbose logging.
   bool verbose_{false};
   // The alignment bytes for the merged buffer
@@ -1573,8 +1530,7 @@ private:
   bool preserve_aliases_{true};
 };
 
-Stmt MergeSharedMemoryAllocations(Stmt stmt, bool merge_static_smem,
-                                  bool enable_aggressive_merge,
+Stmt MergeSharedMemoryAllocations(Stmt stmt, bool enable_aggressive_merge,
                                   int align_bytes = 16, bool verbose = false,
                                   bool preserve_aliases = true,
                                   bool disable_reuse = false,
@@ -1582,41 +1538,26 @@ Stmt MergeSharedMemoryAllocations(Stmt stmt, bool merge_static_smem,
                                       &explicit_alignments_by_name = {}) {
   AllocateCollector collector;
   collector(stmt);
+  if (collector.dyn_shmem_allocs_.size() <= 1) {
+    return stmt;
+  }
   // The kSmemAlignmentMap attribute is keyed by buffer-var name (names are
   // stable across the pass pipeline while Var nodes may be rebuilt); resolve
   // to the VarNodes of the collected allocations. Names of distinct shared
   // allocations are unique within a kernel, and a collision could only
   // over-align.
-  auto resolve =
-      [&](const std::unordered_map<const VarNode *, const AllocBufferNode *>
-              &allocs) {
-        std::unordered_map<const VarNode *, int> resolved;
-        for (const auto &[var, alloc] : allocs) {
-          auto it =
-              explicit_alignments_by_name.find(std::string(var->name_hint));
-          if (it != explicit_alignments_by_name.end()) {
-            resolved[var] = it->second;
-          }
-        }
-        return resolved;
-      };
-  if (collector.dyn_shmem_allocs_.size() > 1) {
-    SharedMemoryRewriter rewriter(collector.dyn_shmem_allocs_, true, verbose,
-                                  align_bytes, preserve_aliases);
-    rewriter.PlanReuse(stmt, true,
-                       disable_reuse ? false : enable_aggressive_merge, false,
-                       disable_reuse, resolve(collector.dyn_shmem_allocs_));
-    stmt = rewriter(std::move(stmt));
+  std::unordered_map<const VarNode *, int> resolved;
+  for (const auto &[var, alloc] : collector.dyn_shmem_allocs_) {
+    auto it = explicit_alignments_by_name.find(std::string(var->name_hint));
+    if (it != explicit_alignments_by_name.end()) {
+      resolved[var] = it->second;
+    }
   }
-  if (merge_static_smem && collector.static_shmem_allocs_.size() > 1) {
-    SharedMemoryRewriter rewriter(collector.static_shmem_allocs_, false,
-                                  verbose, align_bytes, preserve_aliases);
-    rewriter.PlanReuse(stmt, false,
-                       disable_reuse ? false : enable_aggressive_merge, false,
-                       disable_reuse, resolve(collector.static_shmem_allocs_));
-    stmt = rewriter(std::move(stmt));
-  }
-  return stmt;
+  SharedMemoryRewriter rewriter(collector.dyn_shmem_allocs_, verbose,
+                                align_bytes, preserve_aliases);
+  rewriter.PlanReuse(stmt, !disable_reuse && enable_aggressive_merge,
+                     /*verbose=*/false, disable_reuse, resolved);
+  return rewriter(std::move(stmt));
 }
 
 using namespace tirx::transform;
@@ -1628,8 +1569,6 @@ Pass MergeSharedMemoryAllocations(bool enable_aggressive_merge = false,
                                   bool disable_reuse = false) {
   auto pass_func = [enable_aggressive_merge, align_bytes, disable_reuse](
                        PrimFunc f, const IRModule &m, PassContext ctx) {
-    bool merge_static_smem =
-        ctx->GetConfig<Bool>("tirx.merge_static_smem", Bool(false)).value();
     bool debug_merge_shared_memory_allocations =
         ctx->GetConfig<Bool>(kDebugMergeSharedMemoryAllocations, Bool(false))
             .value();
@@ -1648,9 +1587,9 @@ Pass MergeSharedMemoryAllocations(bool enable_aggressive_merge = false,
     }
     auto *n = f.CopyOnWrite();
     n->body = tl::MergeSharedMemoryAllocations(
-        std::move(n->body), merge_static_smem, enable_aggressive_merge,
-        align_bytes, debug_merge_shared_memory_allocations, preserve_aliases,
-        disable_reuse, explicit_alignments);
+        std::move(n->body), enable_aggressive_merge, align_bytes,
+        debug_merge_shared_memory_allocations, preserve_aliases, disable_reuse,
+        explicit_alignments);
     return f;
   };
   return CreatePrimFuncPass(pass_func, 0, "tl.MergeSharedMemoryAllocations",

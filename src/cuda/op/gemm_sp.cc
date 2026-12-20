@@ -78,12 +78,9 @@ bool AllowTcgen5Mma(const GemmSPNode &op, Target target) {
 }
 
 bool AllowWgmma(const GemmSPNode &op, int block_size, Target target) {
-  tvm::transform::PassContext ctxt = tvm::transform::PassContext::Current();
-
   int warp_size = TargetCudaGetWarpSize(target);
   int num_warps = block_size / warp_size;
-  return !ctxt->GetConfig(kDisableWGMMA, Optional<Bool>()).value_or(false) &&
-         TargetIsHopper(target) && op.M >= 64 && num_warps % 4 == 0 &&
+  return TargetIsHopper(target) && op.M >= 64 && num_warps % 4 == 0 &&
          CheckWGMMA(op);
 }
 

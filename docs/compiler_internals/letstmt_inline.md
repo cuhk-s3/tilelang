@@ -4,7 +4,7 @@ This document explains how `LetStmt` inlining works in TileLang's simplification
 
 ## Overview
 
-A `LetStmt` (Let Statement) is a temporary variable binding in the IR (Intermediate Representation). During compilation, TileLang's simplifier may choose to inline these temporary variables to simplify the code. TileLang also provides a standalone `LetInline` pass that performs eager substitution before the main legalization pipeline. However, not all `LetStmt` nodes can be safely inlined.
+A `LetStmt` (Let Statement) is a temporary variable binding in the IR (Intermediate Representation). During compilation, TileLang's simplifier may choose to inline these temporary variables to simplify the code. TileLang also provides a standalone `LetInline` pass for explicit eager substitution.
 
 ## When Does LetStmt Get Inlined?
 
@@ -125,19 +125,17 @@ for i in T.Parallel(block_N):
 
 If this causes issues (e.g., `A[idx]` being read twice with different values due to the first write), it indicates a potential problem with the inlining heuristic or the code pattern.
 
-## Controlling Let Inlining via Pass Config
+## Standalone LetInline pass
 
-TileLang exposes an explicit pass configuration key, `tilelang.PassConfigKey.TL_FORCE_LET_INLINE` (`"tl.force_let_inline"`), that allows users to force the eager `LetInline` pass to run before the legalization pipeline begins. When enabled, the pipeline invokes `tilelang.transform.LetInline()` at the start of `LowerAndLegalize` (see `tilelang/engine/phase.py`). This knob is useful when debugging LetStmt-related issues or when deterministic inlining behavior is desired across different environments.
+The standard lowering pipeline leaves inlining decisions to `Simplify`. Some tile operators explicitly call `_Simplify(..., inline_let=True)` to run `LetInline` before `Simplify` on their own IR.
+
+To apply the standalone pass to an IR module, use it only where substituting the bound expressions at every use is safe.
 
 ```python
 from tilelang import transform
-from tilelang.engine.phase import LowerAndLegalize
 
-with transform.PassContext(config={transform.PassConfigKey.TL_FORCE_LET_INLINE: True}):
-    lowered_mod = LowerAndLegalize(input_mod, target)
+inlined_mod = transform.LetInline()(input_mod)
 ```
-
-If the flag is left unset (the default), the eager pass is only applied when downstream transforms opt in (for example, by calling `_Simplify(..., inline_let=True)` inside Tile operators). The guard in `tilelang/engine/phase.py` ensures the eager pass is only triggered when the user explicitly requests it.
 
 ## Summary
 
@@ -145,7 +143,6 @@ The LetStmt inlining mechanism is a **conservative optimization** that:
 1. Aggressively inlines simple, pure integer expressions to simplify the IR
 2. Protects variables used in buffer definitions to avoid breaking buffer access
 3. Helps reduce IR complexity and improve code generation
-4. Can be forced through `TL_FORCE_LET_INLINE` when deterministic eager inlining is required
 
 Understanding when inlining happens is crucial for:
 - Debugging compilation issues
@@ -157,5 +154,5 @@ Understanding when inlining happens is crucial for:
 
 - `src/transform/simplify.cc`: Main Simplify implementation
 - `src/transform/frontend_legalize.cc`: Standalone LetInline pass
-- `tilelang/engine/phase.py`: Pipeline integration for eager LetInlining
+- `tilelang/transform/simplify.py`: Python wrappers for both passes
 - `testing/python/transform/test_tilelang_transform_let_inline.py`: Regression coverage for the pass

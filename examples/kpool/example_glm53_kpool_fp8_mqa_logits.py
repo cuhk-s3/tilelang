@@ -19,11 +19,7 @@ from tilelang.language.fp8 import determine_fp8_type, determine_torch_fp8_type
 GLM53_INDEX_HEADS = 32
 
 
-@tilelang.jit(
-    pass_configs={
-        tilelang.PassConfigKey.TL_DISABLE_WARP_SPECIALIZED: True,
-    }
-)
+@tilelang.jit
 def glm53_kpool_fp8_mqa_logits_kernel(
     page_size: int = 64,
     num_heads: int = GLM53_INDEX_HEADS,

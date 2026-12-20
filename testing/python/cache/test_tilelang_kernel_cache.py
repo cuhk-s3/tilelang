@@ -219,7 +219,6 @@ def test_schedule_defaults_invalidate_kernel_cache(clean_cache_env, monkeypatch,
             out_idx=[1],
             target="cuda",
             execution_backend=backend,
-            pass_configs={"tl.disable_warp_specialized": True},
         )
 
     monkeypatch.setitem(SCHEDULE_VALUES, "num_stages", 2)

@@ -341,11 +341,7 @@ def test_spill_pricing_no_false_positive_on_strided_fragment_layouts():
         kernel,
         out_idx=-1,
         pass_configs={
-            # Pin 128-bit vectorization so the asserted distribution (float4,
-            # thread stride 4) is architecture-independent.
-            tl.PassConfigKey.TL_DISABLE_VECTORIZE_256: True,
             tl.PassConfigKey.TL_DISABLE_TMA_LOWER: True,
-            tl.PassConfigKey.TL_DISABLE_WARP_SPECIALIZED: True,
         },
     )
     src = kern.get_kernel_source()
@@ -406,9 +402,7 @@ def test_reducer_update_nest_plans_vectorized_shape():
         kernel,
         out_idx=-1,
         pass_configs={
-            tl.PassConfigKey.TL_DISABLE_VECTORIZE_256: True,
             tl.PassConfigKey.TL_DISABLE_TMA_LOWER: True,
-            tl.PassConfigKey.TL_DISABLE_WARP_SPECIALIZED: True,
         },
     )
     src = kern.get_kernel_source()

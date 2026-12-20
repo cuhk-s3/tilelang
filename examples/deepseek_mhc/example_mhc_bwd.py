@@ -78,7 +78,6 @@ def dot(x1, x2, y1, y2, buf, out, tilesize, n_stream):
 )
 @tilelang.jit(
     pass_configs={
-        tilelang.PassConfigKey.TL_DISABLE_WARP_SPECIALIZED: True,
         tilelang.PassConfigKey.TL_DISABLE_TMA_LOWER: True,
     },
 )

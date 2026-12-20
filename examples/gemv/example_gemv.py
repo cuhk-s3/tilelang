@@ -224,7 +224,6 @@ def get_block_template_configs():
 @tl.jit(
     pass_configs={
         tl.PassConfigKey.TL_DISABLE_TMA_LOWER: True,
-        tl.PassConfigKey.TL_DISABLE_WARP_SPECIALIZED: True,
     },
 )
 def gemv_alloc_reducer(

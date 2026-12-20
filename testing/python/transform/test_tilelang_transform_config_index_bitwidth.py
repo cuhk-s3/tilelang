@@ -147,8 +147,8 @@ def blocksparse_flashattn(batch, heads, seq_len, dim, downsample_len, is_causal)
 
 
 def test_sta_attention():
-    # Config
-    BATCH, N_HEADS, SEQ_LEN, D_HEAD = 1, 24, 82944, 128
+    # Exercise automatic index promotion with more than 2**31 elements.
+    BATCH, N_HEADS, SEQ_LEN, D_HEAD = 9, 24, 82944, 128
 
     # Create sparse mask (downsampled to block level)
     tile_size = (4, 8, 8)
@@ -156,7 +156,7 @@ def test_sta_attention():
     downsample_factor = BLOCK
     downsample_len = math.ceil(SEQ_LEN / downsample_factor)
     program = blocksparse_flashattn(BATCH, N_HEADS, SEQ_LEN, D_HEAD, downsample_len, is_causal=True)
-    kernel = tilelang.compile(program, out_idx=[4], pass_configs={"tl.config_index_bitwidth": 64})
+    kernel = tilelang.compile(program, out_idx=[4])
 
     cuda_source = kernel.get_kernel_source()
 

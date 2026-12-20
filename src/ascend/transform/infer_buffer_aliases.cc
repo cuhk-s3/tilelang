@@ -2062,9 +2062,8 @@ Pass InferBufferAliases() {
         context
             ->GetConfig<Bool>(kDebugMergeSharedMemoryAllocations, Bool(false))
             .value();
-    bool disable_reuse =
-        context->GetConfig<Bool>(kDisableSharedMemoryReuse, Bool(false))
-            .value();
+    bool disable_reuse = context->GetConfig<ffi::String>(kScheduleBufferReuse)
+                             .value_or("standard") == "off";
     PrimFuncNode *writer = func.CopyOnWrite();
     writer->body =
         tl::InferBufferAliases(std::move(writer->body), verbose, disable_reuse);

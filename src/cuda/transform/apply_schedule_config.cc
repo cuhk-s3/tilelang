@@ -5,7 +5,6 @@
  */
 
 #include <tvm/ir/transform.h>
-#include <tvm/tirx/builtin.h>
 #include <tvm/tirx/op.h>
 #include <tvm/tirx/stmt_functor.h>
 #include <tvm/tirx/transform.h>
@@ -54,9 +53,7 @@ public:
             ReadIntegerConfig(ctx, kScheduleGemmWarpPolicy, 0, 2)),
         prefer_instruction_(ctx->GetConfig<String>(kSchedulePreferInstruction)),
         stages_(ctx->GetConfig<Array<Integer>>(kSchedulePipelineStage)),
-        orders_(ctx->GetConfig<Array<Integer>>(kSchedulePipelineOrder)),
-        tile_grouping_(ReadIntegerConfig(ctx, kScheduleTileGrouping, 1,
-                                         std::numeric_limits<int>::max())) {
+        orders_(ctx->GetConfig<Array<Integer>>(kSchedulePipelineOrder)) {
     if (prefer_instruction_.has_value()) {
       const String &instruction = prefer_instruction_.value();
       ICHECK(instruction == "sync" || instruction == "cp_async" ||
@@ -91,19 +88,12 @@ public:
 
 private:
   Stmt VisitStmt_(const AttrStmtNode *op) final {
-    bool saved_grid_y = has_grid_y_;
     bool saved_manual_ws = manual_ws_;
-    if (op->attr_key == tirx::attr::thread_extent) {
-      const auto *iv = op->node.as<IterVarNode>();
-      if (iv && iv->thread_tag == "blockIdx.y") {
-        has_grid_y_ = true;
-      }
-    } else if (op->attr_key == "warp_specialize" ||
-               op->attr_key == attr::kWarpSpecializationScope) {
+    if (op->attr_key == "warp_specialize" ||
+        op->attr_key == attr::kWarpSpecializationScope) {
       manual_ws_ = true;
     }
     Stmt stmt = StmtExprMutator::VisitStmt_(op);
-    has_grid_y_ = saved_grid_y;
     manual_ws_ = saved_manual_ws;
     return stmt;
   }
@@ -111,25 +101,8 @@ private:
   Stmt VisitStmt_(const SBlockNode *op) final {
     bool saved_manual_ws = manual_ws_;
     manual_ws_ = manual_ws_ || op->annotations.count(kWSScheduleKey);
-    SBlock block = Downcast<SBlock>(StmtExprMutator::VisitStmt_(op));
+    Stmt block = StmtExprMutator::VisitStmt_(op);
     manual_ws_ = saved_manual_ws;
-    if (!tile_grouping_.defined() || !has_grid_y_ || !IsDeviceMainBlock(op)) {
-      return block;
-    }
-    // Emit the same kernel metadata as T.use_swizzle, once per launch.
-    bool has_swizzle = false;
-    PostOrderVisit(block->body, [&](const ObjectRef &node) {
-      const auto *attr = node.as<AttrStmtNode>();
-      if (attr && attr->attr_key == "threadblock_swizzle_pattern") {
-        has_swizzle = true;
-      }
-    });
-    if (!has_swizzle) {
-      Call pattern(DataType::Handle(), builtin::tvm_tuple(),
-                   {StringImm("rasterization2DRow"), tile_grouping_.value()});
-      block.CopyOnWrite()->body = AttrStmt(
-          Integer(0), "threadblock_swizzle_pattern", pattern, block->body);
-    }
     return block;
   }
 
@@ -240,8 +213,6 @@ private:
   Optional<String> prefer_instruction_;
   Optional<Array<Integer>> stages_;
   Optional<Array<Integer>> orders_;
-  Optional<Integer> tile_grouping_;
-  bool has_grid_y_ = false;
   bool manual_ws_ = false;
   int parallel_depth_ = 0;
 };

@@ -29,15 +29,12 @@ using namespace ffi;
 
 class SharedBarrierRewriter : public StmtExprMutator {
 public:
-  static Stmt Rewrite(Stmt body, bool disable_shuffle_elect = false) {
-    SharedBarrierRewriter rewriter(disable_shuffle_elect);
+  static Stmt Rewrite(Stmt body) {
+    SharedBarrierRewriter rewriter;
     return rewriter(std::move(body));
   }
 
 private:
-  SharedBarrierRewriter(bool disable_shuffle_elect)
-      : disable_shuffle_elect_(disable_shuffle_elect) {}
-
   Stmt VisitStmt_(const SBlockNode *op) final {
     SBlock block = GetRef<SBlock>(op);
     Array<Buffer> alloc_buffers = op->alloc_buffers;
@@ -131,12 +128,7 @@ private:
       return block;
 
     Array<Stmt> new_body;
-    PrimExpr condition;
-    if (!disable_shuffle_elect_) {
-      condition = Call(DataType::Bool(), tl_shuffle_elect(), {0});
-    } else {
-      condition = EQ(thread_var_->var, 0);
-    }
+    PrimExpr condition = Call(DataType::Bool(), tl_shuffle_elect(), {0});
     new_body.push_back(IfThenElse(condition,
                                   init_mbarrier_calls_.size() == 1
                                       ? init_mbarrier_calls_.back()
@@ -193,26 +185,17 @@ private:
   Map<Buffer, Buffer> buffer_remap_;
   // Mapping from data Var of a Buffer to Buffer, for lookup
   std::unordered_map<Var, Buffer, ObjectPtrHash, ObjectPtrEqual> buffer_map_;
-  // Disable shuffle elect for the warp specialized kernel
-  bool disable_shuffle_elect_;
   // Whether the block has a cluster barrier
   bool has_cluster_barrier_ = false;
 };
-
-PrimFunc LowerSharedBarrier(PrimFunc f, bool disable_shuffle_elect) {
-  f.CopyOnWrite()->body =
-      SharedBarrierRewriter::Rewrite(f->body, disable_shuffle_elect);
-  return f;
-}
 
 namespace transform {
 using namespace tirx::transform;
 
 tvm::transform::Pass LowerSharedBarrier() {
-  auto pass_func = [=](PrimFunc f, const IRModule &m, PassContext ctx) {
-    bool disable_shuffle_elect =
-        ctx->GetConfig<Bool>(kDisableShuffleElect, Bool(false)).value();
-    return tl::LowerSharedBarrier(std::move(f), disable_shuffle_elect);
+  auto pass_func = [](PrimFunc f, const IRModule &, const PassContext &) {
+    f.CopyOnWrite()->body = SharedBarrierRewriter::Rewrite(f->body);
+    return f;
   };
   return CreatePrimFuncPass(pass_func, 0, "tl.LowerSharedBarrier", {});
 }

@@ -51,7 +51,7 @@ def test_nonws_plain_copy_gemm_num_stages_3_stays_sync():
         gemm,
         out_idx=-1,
         execution_backend="tvm_ffi",
-        pass_configs={tilelang.PassConfigKey.TL_DISABLE_WARP_SPECIALIZED: True},
+        pass_configs={"tl.pipeline_stage": [0, 0, 2], "tl.prefer_instruction": "sync"},
     )
     src = kernel.get_kernel_source()
     assert "tl::tma_load" not in src, "Non-WS plain T.copy should stay synchronous"
@@ -85,7 +85,7 @@ def test_nonws_plain_copy_gemm_num_stages_1_stays_sync():
         gemm,
         out_idx=-1,
         execution_backend="tvm_ffi",
-        pass_configs={tilelang.PassConfigKey.TL_DISABLE_WARP_SPECIALIZED: True},
+        pass_configs={"tl.pipeline_stage": [0, 0, 0], "tl.prefer_instruction": "sync"},
     )
     src = kernel.get_kernel_source()
     assert "tl::tma_load" not in src, "Non-WS plain T.copy should stay synchronous"
@@ -128,7 +128,7 @@ def test_nonws_im2col_tma_num_stages_3_uses_pipeline_barrier():
         conv,
         out_idx=-1,
         execution_backend="tvm_ffi",
-        pass_configs={tilelang.PassConfigKey.TL_DISABLE_WARP_SPECIALIZED: True},
+        pass_configs={"tl.pipeline_stage": [0, 0, 2], "tl.prefer_instruction": "sync"},
     )
     src = kernel.get_kernel_source()
     assert f"pipeline_mbar_mem[{num_stages}]" in src, f"Expected pipeline_mbar_mem[{num_stages}] for non-WS im2col TMA pipeline"

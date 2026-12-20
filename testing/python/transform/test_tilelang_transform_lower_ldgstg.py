@@ -1,9 +1,8 @@
 """Tests for LowerLDGSTG pass that converts Ramp-based global memory
 load/store to ldg/stg intrinsics.
 
-Pass configurations:
-- tl.enable_lower_ldgstg: Enable non-predicated ldg/stg lowering (default: OFF)
-- tl.enable_lower_ldgstg_predicated: Enable predicated ldg/stg lowering (default: OFF)
+Eligible predicated accesses lower automatically. The tl.enable_lower_ldgstg
+option additionally enables non-predicated access lowering.
 """
 
 import pytest
@@ -17,17 +16,12 @@ from tilelang.transform import PassConfigKey
 from tvm import tirx
 
 
-def _apply_passes(mod, enable_non_predicated=False, enable_predicated=False):
+def _apply_passes(mod, enable_non_predicated=False):
     """Apply the LowerLDGSTG pass and related lowering passes."""
     mod = tvm.tirx.transform.BindTarget(tvm.target.Target("cuda"))(mod)
     mod = tl.transform.FlattenBuffer()(mod)
     mod = tl.transform.VectorizeLoop()(mod)
-    with tvm.transform.PassContext(
-        config={
-            PassConfigKey.TL_ENABLE_LOWER_LDGSTG: enable_non_predicated,
-            PassConfigKey.TL_ENABLE_LOWER_LDGSTG_PREDICATED: enable_predicated,
-        }
-    ):
+    with tvm.transform.PassContext(config={PassConfigKey.TL_ENABLE_LOWER_LDGSTG: enable_non_predicated}):
         mod = tl.cuda.transform.LowerLDGSTG()(mod)
     return mod
 
@@ -82,7 +76,7 @@ def test_nested_predicated_load_preserves_store_guard(lanes, enable_non_predicat
                     B[i * lanes + j] = T.if_then_else(inner > 0, A[i * lanes + j], T.float32(0))
 
     mod = tvm.IRModule.from_expr(func.with_attr("global_symbol", "main"))
-    lowered = _apply_passes(mod, enable_non_predicated=enable_non_predicated, enable_predicated=True)
+    lowered = _apply_passes(mod, enable_non_predicated=enable_non_predicated)
     loads = collect_calls(lowered, function="main", op=f"tl.ldg{32 * lanes}")
     stores = collect_calls(lowered, function="main", op=f"tl.stg{32 * lanes}")
     assert len(loads) == 1
@@ -106,7 +100,7 @@ def test_nested_predicated_load_does_not_leak_store_guard():
             B[i] = T.if_then_else(inner > 0, A[i], T.float32(0))
 
     mod = tvm.IRModule.from_expr(func.with_attr("global_symbol", "main"))
-    lowered = _apply_passes(mod, enable_predicated=True)
+    lowered = _apply_passes(mod)
     predicates = [call.args[-1] for call in collect_calls(lowered, op="tl.ldg32", function="main")]
     assert len(predicates) == 2
     outer, inner = func.params[2:]
@@ -213,7 +207,7 @@ def test_lower_ldg32_predicated():
             B[i] = T.if_then_else(pred > 0, A[i], T.float32(0))
 
     mod = tvm.IRModule.from_expr(func.with_attr("global_symbol", "main"))
-    mod = _apply_passes(mod, enable_predicated=True)
+    mod = _apply_passes(mod)
     print("=== test_lower_ldg32_predicated ===")
     print(mod)
     _assert_global_access(mod["main"], "ldg", 32, 0, predicate=mod["main"].params[-1] > 0)
@@ -231,7 +225,7 @@ def test_lower_stg32_predicated():
                 B[i] = A[i]
 
     mod = tvm.IRModule.from_expr(func.with_attr("global_symbol", "main"))
-    mod = _apply_passes(mod, enable_predicated=True)
+    mod = _apply_passes(mod)
     print("=== test_lower_stg32_predicated ===")
     print(mod)
     _assert_global_access(mod["main"], "stg", 32, 1, predicate=mod["main"].params[-1] > 0)
@@ -249,7 +243,7 @@ def test_lower_ldg128_predicated():
                 B[i * 4 + j] = T.if_then_else(pred > 0, A[i * 4 + j], T.float32(0))
 
     mod = tvm.IRModule.from_expr(func.with_attr("global_symbol", "main"))
-    mod = _apply_passes(mod, enable_predicated=True)
+    mod = _apply_passes(mod)
     print("=== test_lower_ldg128_predicated ===")
     print(mod)
     _assert_global_access(mod["main"], "ldg", 128, 0, predicate=mod["main"].params[-1] > 0)
@@ -268,7 +262,7 @@ def test_lower_stg128_predicated():
                     B[i * 4 + j] = A[i * 4 + j]
 
     mod = tvm.IRModule.from_expr(func.with_attr("global_symbol", "main"))
-    mod = _apply_passes(mod, enable_predicated=True)
+    mod = _apply_passes(mod)
     print("=== test_lower_stg128_predicated ===")
     print(mod)
     _assert_global_access(mod["main"], "stg", 128, 1, predicate=mod["main"].params[-1] > 0)
@@ -291,7 +285,7 @@ def test_predicated_store_with_load():
                     B[i * 4 + j] = A[i * 4 + j]
 
     mod = tvm.IRModule.from_expr(func.with_attr("global_symbol", "main"))
-    mod = _apply_passes(mod, enable_predicated=True)
+    mod = _apply_passes(mod)
     print("=== test_predicated_store_with_load ===")
     print(mod)
     # Both load and store should be predicated
@@ -314,7 +308,7 @@ def test_predicated_store_with_shared_load_keeps_explicit_guard():
                     B[i * 4 + j] = S[i * 4 + j]
 
     mod = tvm.IRModule.from_expr(func.with_attr("global_symbol", "main"))
-    mod = _apply_passes(mod, enable_predicated=True)
+    mod = _apply_passes(mod)
     print("=== test_predicated_store_with_shared_load_keeps_explicit_guard ===")
     print(mod)
 
@@ -334,45 +328,6 @@ def test_predicated_store_with_shared_load_keeps_explicit_guard():
     # FlattenBuffer can create a new Buffer handle for the same storage.
     assert stores[0].buffer.data.same_as(func.buffer_map[func.params[0]].data)
     _assert_no_global_intrinsics(mod["main"])
-
-
-@requires_ldgstg
-def test_predicated_disabled():
-    """Test that predicated lowering can be disabled."""
-
-    @T.prim_func
-    def func(A: T.Buffer((128,), "float32"), B: T.Buffer((128,), "float32"), N: T.int32):
-        for i in T.thread_binding(32, "threadIdx.x"):
-            for j in T.vectorized(4):
-                idx = i * 4 + j
-                B[idx] = T.if_then_else(idx < N, A[idx], T.float32(0))
-
-    mod = tvm.IRModule.from_expr(func.with_attr("global_symbol", "main"))
-    mod = _apply_passes(mod, enable_predicated=False)
-    _assert_no_global_intrinsics(mod["main"])
-    assert collect_nodes(mod["main"], tirx.BufferLoad)
-    assert collect_nodes(mod["main"], tirx.BufferStore)
-
-
-@requires_ldgstg
-def test_predicated_option_controls_eligible_load():
-    """Disabling the option must change an otherwise eligible lowering."""
-
-    @T.prim_func
-    def func(A: T.Buffer((128,), "float32"), B: T.Buffer((128,), "float32"), pred: T.int32):
-        for i in T.thread_binding(32, "threadIdx.x"):
-            for j in T.vectorized(4):
-                B[i * 4 + j] = T.if_then_else(pred > 0, A[i * 4 + j], T.float32(0))
-
-    mod = tvm.IRModule.from_expr(func.with_attr("global_symbol", "main"))
-    # Establish that this same input is eligible when the option is enabled.
-    enabled = _apply_passes(mod, enable_predicated=True)
-    _assert_global_access(enabled["main"], "ldg", 128, 0, predicate=enabled["main"].params[-1] > 0)
-    mod = _apply_passes(mod, enable_predicated=False)
-    # Both lowering options are disabled; the original memory operations remain.
-    _assert_no_global_intrinsics(mod["main"])
-    assert collect_nodes(mod["main"], tirx.BufferLoad)
-    assert collect_nodes(mod["main"], tirx.BufferStore)
 
 
 @requires_ldgstg
@@ -434,7 +389,7 @@ def test_e2e_load_global_store_global_predicated():
     """End-to-end test that load_global/store_global intrinsics work correctly when enabled."""
     import torch
 
-    @tilelang.jit(pass_configs={PassConfigKey.TL_ENABLE_LOWER_LDGSTG: True, PassConfigKey.TL_ENABLE_LOWER_LDGSTG_PREDICATED: True})
+    @tilelang.jit(pass_configs={PassConfigKey.TL_ENABLE_LOWER_LDGSTG: True})
     def copy_kernel(X, Y):
         N = T.const("N")
         X: T.Tensor[[N], T.float32]

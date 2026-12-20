@@ -47,10 +47,9 @@ def _count_allocate_inside_attr(func, attr_key):
     return count[0]
 
 
-def _apply_lower_opaque_pipeline(func, target, pass_configs=None):
+def _apply_lower_opaque_pipeline(func, target):
     mod = tvm.IRModule.from_expr(func.with_attr("global_symbol", "main"))
-    pass_configs = pass_configs or {}
-    with target, tvm.transform.PassContext(config=pass_configs):
+    with target, tvm.transform.PassContext():
         mod = CUDAPassPipelineBodyPrologue(mod, target)
         mod = tl.cuda.transform.LowerSharedTmem()(mod)
         mod = tl.transform.IfStmtBinding()(mod)
@@ -271,13 +270,12 @@ def test_lower_opaque_block_skips_fragment_alloc():
 
 
 # ---------------------------------------------------------------------------
-# Test 8: disable-ws pipelined GEMM should not wrap the fragment root block
+# Test 8: pre-Hopper pipelined GEMM should not wrap the fragment root block
 # ---------------------------------------------------------------------------
 @tilelang.testing.requires_cuda
-def test_lower_opaque_block_skips_fragment_root_in_disable_ws_pipeline():
-    """A fragment root block should not force lexical_alloc_scope in disable-ws pipeline."""
-    target = tvm.target.Target({"kind": "cuda", "arch": "sm_90a"})
-    pass_configs = {tl.PassConfigKey.TL_DISABLE_WARP_SPECIALIZED.value: True}
+def test_lower_opaque_block_skips_fragment_root_on_pre_hopper():
+    """A fragment root block should not force lexical_alloc_scope on pre-Hopper targets."""
+    target = tvm.target.Target({"kind": "cuda", "arch": "sm_80"})
 
     @T.prim_func
     def func(
@@ -298,14 +296,14 @@ def test_lower_opaque_block_skips_fragment_root_in_disable_ws_pipeline():
             T.copy(C_local, C_shared)
             T.copy(C_shared, C[0:256, 0:128])
 
-    mod = _apply_lower_opaque_pipeline(func, target, pass_configs=pass_configs)
+    mod = _apply_lower_opaque_pipeline(func, target)
     lowered = mod["main"]
     lowered_script = lowered.script(show_meta=False)
 
     assert 'T.attr(0, "lexical_alloc_scope", 1)\n    C_local = T.decl_buffer' not in lowered_script, (
         "Unexpected top-level lexical_alloc_scope around fragment-backed C_local"
     )
-    assert lowered_script.count("lexical_alloc_scope") >= 2, "Expected inner GEMM lexical scopes to remain in the disable-ws pipeline"
+    assert lowered_script.count("lexical_alloc_scope") >= 2, "Expected inner GEMM lexical scopes to remain on pre-Hopper targets"
 
 
 # ---------------------------------------------------------------------------
@@ -460,7 +458,7 @@ if __name__ == "__main__":
     test_lower_opaque_block_skips_local_var_only_alloc()
     test_lower_opaque_block_marks_explicit_top_level_local_alloc()
     test_lower_opaque_block_skips_fragment_alloc()
-    test_lower_opaque_block_skips_fragment_root_in_disable_ws_pipeline()
+    test_lower_opaque_block_skips_fragment_root_on_pre_hopper()
     test_storage_rewrite_preserves_scope()
     test_codegen_emits_braces()
     test_codegen_unwraps_scope_spanning_entire_loop_body()

@@ -99,7 +99,6 @@ def run_gemm_ss(
     kernel = tilelang.compile(
         program,
         out_idx=[3],
-        pass_configs={tilelang.PassConfigKey.TL_DISABLE_WARP_SPECIALIZED: True},
     )
     A, B = generate_dense_input(M, N, K, trans_A, trans_B, in_dtype)
 
@@ -213,7 +212,6 @@ def test_gemm_sp_8bit_signedness(in_dtype):
         program,
         out_idx=[3],
         target="cuda",
-        pass_configs={tilelang.PassConfigKey.TL_DISABLE_WARP_SPECIALIZED: True},
     )
 
     # Keep positions 0 and 1 in every group of four. Each metadata nibble
@@ -331,7 +329,6 @@ def run_gemm_rs(
     kernel = tilelang.compile(
         program,
         out_idx=[3],
-        pass_configs={tilelang.PassConfigKey.TL_DISABLE_WARP_SPECIALIZED: True},
     )
     A, B = generate_dense_input(M, N, K, trans_A, trans_B, in_dtype)
     A_sparse, E = compress(A.t().contiguous() if trans_A else A, meta_dtype=meta_dtype.as_torch())
@@ -500,7 +497,6 @@ def run_gemm_sr(
     kernel = tilelang.compile(
         program,
         out_idx=[3],
-        pass_configs={tilelang.PassConfigKey.TL_DISABLE_WARP_SPECIALIZED: True},
     )
     A, B = generate_dense_input(M, N, K, trans_A, trans_B, in_dtype)
     A_sparse, E = compress(A.t().contiguous() if trans_A else A, meta_dtype=meta_dtype.as_torch())
@@ -673,7 +669,6 @@ def run_gemm_rr(
     kernel = tilelang.compile(
         program,
         out_idx=[3],
-        pass_configs={tilelang.PassConfigKey.TL_DISABLE_WARP_SPECIALIZED: True},
     )
     A, B = generate_dense_input(M, N, K, trans_A, trans_B, in_dtype)
     A_sparse, E = compress(A.t().contiguous() if trans_A else A, meta_dtype=meta_dtype.as_torch())

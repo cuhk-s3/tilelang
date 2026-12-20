@@ -439,9 +439,7 @@ private:
   std::set<String> op_ids_;
 };
 
-// Plans the schedule for one normalized kernel body. Every unsupported
-// shape declines with a warning: auto warp specialization is opt-in, so the
-// user expects it to fire.
+// Plans the schedule for one normalized kernel body.
 class RoleBasedScheduler {
 public:
   RoleBasedScheduler(Target target, int worker_threads)

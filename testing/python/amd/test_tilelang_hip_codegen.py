@@ -274,12 +274,7 @@ def test_float16_shuffle_correctness():
 # ---------------------------------------------------------------------------
 
 
-@tilelang.jit(
-    pass_configs={
-        tilelang.PassConfigKey.TL_DISABLE_WARP_SPECIALIZED: True,
-        tilelang.PassConfigKey.TL_DISABLE_THREAD_STORAGE_SYNC: True,
-    }
-)
+@tilelang.jit
 def _kernel_alloc_var_init():
     """Kernel that initialises a local int32 variable to 7 and writes it out."""
 
@@ -319,12 +314,7 @@ def test_alloc_var_init_correctness():
     assert torch.all(out == 7), f"Expected all 7, got: {out}"
 
 
-@tilelang.jit(
-    pass_configs={
-        tilelang.PassConfigKey.TL_DISABLE_WARP_SPECIALIZED: True,
-        tilelang.PassConfigKey.TL_DISABLE_THREAD_STORAGE_SYNC: True,
-    }
-)
+@tilelang.jit
 def _kernel_multi_alloc_var_init():
     """Two local variables with different init values, summed into output."""
 
@@ -355,12 +345,7 @@ def test_multi_alloc_var_init_correctness():
     assert torch.all(out == 7), f"Expected all 7 (3+4), got: {out}"
 
 
-@tilelang.jit(
-    pass_configs={
-        tilelang.PassConfigKey.TL_DISABLE_WARP_SPECIALIZED: True,
-        tilelang.PassConfigKey.TL_DISABLE_THREAD_STORAGE_SYNC: True,
-    }
-)
+@tilelang.jit
 def _kernel_alloc_var_count():
     """Counter initialised to 0, incremented 5 times in a loop."""
 
@@ -545,12 +530,7 @@ def test_local_var_float_init_readable():
 # ---------------------------------------------------------------------------
 
 
-@tilelang.jit(
-    pass_configs={
-        tilelang.PassConfigKey.TL_DISABLE_WARP_SPECIALIZED: True,
-        tilelang.PassConfigKey.TL_DISABLE_THREAD_STORAGE_SYNC: True,
-    }
-)
+@tilelang.jit
 def _kernel_sync_warp_codegen():
     """Minimal kernel that exercises T.sync_warp()."""
 
@@ -629,12 +609,7 @@ def test_sync_warp_inside_conditional():
 # ---------------------------------------------------------------------------
 
 
-@tilelang.jit(
-    pass_configs={
-        tilelang.PassConfigKey.TL_DISABLE_WARP_SPECIALIZED: True,
-        tilelang.PassConfigKey.TL_DISABLE_THREAD_STORAGE_SYNC: True,
-    }
-)
+@tilelang.jit
 def _kernel_sync_grid_codegen():
     """Kernel that calls T.sync_grid() to trigger cooperative groups codegen."""
 

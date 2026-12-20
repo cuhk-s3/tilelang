@@ -112,8 +112,6 @@ def test_no_barrier_is_noop():
 def test_plan_update_keeps_barrier_init_with_tcgen05_no_tma():
     """Regression for tcgen05 no-TMA kernels after pass reordering."""
 
-    pass_configs = {tl.PassConfigKey.TL_DISABLE_WARP_SPECIALIZED: True}
-
     @T.prim_func
     def func(
         X: T.Tensor((256, 256), T.float16),
@@ -145,7 +143,7 @@ def test_plan_update_keeps_barrier_init_with_tcgen05_no_tma():
             T.copy(Y_shared, Y[by * 128, bx * 128])
 
     target = tvm.target.Target({"kind": "cuda", "arch": "sm_100"})
-    with tvm.transform.PassContext(config=pass_configs), target:
+    with target:
         mod = tvm.IRModule.from_expr(func.with_attr("global_symbol", "main"))
         mod = CUDAPassPipelineBodyPrologue(mod, target)
         mod = tl.cuda.transform.LowerSharedTmem()(mod)

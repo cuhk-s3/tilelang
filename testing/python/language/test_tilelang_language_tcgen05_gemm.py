@@ -650,7 +650,6 @@ def test_tcgen05_ld_whole_batched_buffer_correctness():
     kernel = tilelang.compile(
         _make_batched_whole_buffer_ld_kernel(batch_size),
         target="cuda",
-        pass_configs={tilelang.PassConfigKey.TL_DISABLE_WARP_SPECIALIZED: True},
     )
     source = kernel.get_kernel_source()
     # One instruction covers all batch_size * 128 columns of the buffer.
@@ -727,7 +726,6 @@ def test_tcgen05_gemm_batched_correctness():
     kernel = tilelang.compile(
         _make_batched_tcgen05_kernel(batch_size),
         target="cuda",
-        pass_configs={tilelang.PassConfigKey.TL_DISABLE_WARP_SPECIALIZED: True},
     )
     a = torch.randn(batch_size, 128, 64, device="cuda", dtype=torch.bfloat16)
     b = torch.randn(batch_size, 128, 64, device="cuda", dtype=torch.bfloat16)
@@ -796,7 +794,6 @@ def test_tcgen05_ts_gemm_tmem_a_correctness(M, K):
         _make_m64_ts_kernel(M, N, K),
         out_idx=[2],
         target="cuda",
-        pass_configs={tilelang.PassConfigKey.TL_DISABLE_WARP_SPECIALIZED: True},
     )
     # M=64 must go through the half-subpartition wrappers, M=128 must not.
     source = kernel.get_kernel_source()
@@ -852,7 +849,6 @@ def test_sync_tcgen05_gemm_pipelined_wait_parity(num_stages):
     kernel = tilelang.compile(
         main,
         target="cuda",
-        pass_configs={tilelang.PassConfigKey.TL_DISABLE_WARP_SPECIALIZED: True},
     )
     torch.manual_seed(0)
     a = torch.randn(M, K, device="cuda", dtype=torch.bfloat16)

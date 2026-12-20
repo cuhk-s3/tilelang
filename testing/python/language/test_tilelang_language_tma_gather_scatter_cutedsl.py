@@ -44,9 +44,6 @@ def run_gather_scatter(N=64, K=64, K_box=64, eviction_policy=None):
     kernel = tilelang.compile(
         program,
         target="cutedsl",
-        pass_configs={
-            tilelang.PassConfigKey.TL_DISABLE_WARP_SPECIALIZED: True,
-        },
     )
 
     Src = torch.randn(N, K, dtype=torch.float16, device="cuda")

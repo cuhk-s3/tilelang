@@ -125,7 +125,6 @@ def test_gemm_sp_emits_single_wide_wgmma(block_N):
     kernel = tilelang.compile(
         _matmul_sp_nt(M, N, K, block_M, block_N, block_K, e_factor),
         out_idx=[3],
-        pass_configs={tilelang.PassConfigKey.TL_DISABLE_WARP_SPECIALIZED: True},
     )
     # Sparse WGMMA doubles K per instruction: 512 bits / 16 bits per element.
     assert _emitted_shapes(kernel, "wgmma_sp_ss") == [f"64, {block_N}, 32"]

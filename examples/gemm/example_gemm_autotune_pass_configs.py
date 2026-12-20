@@ -29,17 +29,17 @@ def get_configs():
     block_K = [32]
     num_stages = [1, 2]
     thread_num = [128]
-    warp_spec = [True, False]
+    lower_ldgstg = [True, False]
 
     configs = []
-    for bm, bn, bk, ns, tn, ws in itertools.product(block_M, block_N, block_K, num_stages, thread_num, warp_spec):
+    for bm, bn, bk, ns, tn, enable_ldgstg in itertools.product(block_M, block_N, block_K, num_stages, thread_num, lower_ldgstg):
         config = {
             "block_M": bm,
             "block_N": bn,
             "block_K": bk,
             "num_stages": ns,
             "thread_num": tn,
-            "pass_configs": {PassConfigKey.TL_DISABLE_WARP_SPECIALIZED: ws},
+            "pass_configs": {PassConfigKey.TL_ENABLE_LOWER_LDGSTG: enable_ldgstg},
         }
         configs.append(config)
     return configs

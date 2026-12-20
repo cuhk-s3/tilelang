@@ -8,8 +8,8 @@ from tilelang.transform.pass_config import normalize_pass_configs
 
 
 def test_kernel_pass_config_defaults_reach_pass_context(monkeypatch):
-    key = "tl.disable_wgmma"
-    monkeypatch.setitem(KERNEL_VALUES, "disable_wgmma", True)
+    key = "tl.enable_lower_ldgstg"
+    monkeypatch.setitem(KERNEL_VALUES, "enable_lower_ldgstg", True)
 
     normalized = normalize_pass_configs(None)
     assert normalized[key] is True
@@ -23,8 +23,8 @@ def test_kernel_pass_config_defaults_reach_pass_context(monkeypatch):
 
 
 def test_explicit_kernel_pass_config_overrides_managed_default(monkeypatch):
-    key = "tl.disable_wgmma"
-    monkeypatch.setitem(KERNEL_VALUES, "disable_wgmma", True)
+    key = "tl.enable_lower_ldgstg"
+    monkeypatch.setitem(KERNEL_VALUES, "enable_lower_ldgstg", True)
 
     normalized = normalize_pass_configs({key: False})
 

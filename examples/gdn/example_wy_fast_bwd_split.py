@@ -94,7 +94,6 @@ def prepare_output(
 
 @tilelang.jit(
     out_idx=[-5, -4, -3, -2, -1],
-    pass_configs={tilelang.PassConfigKey.TL_DISABLE_WARP_SPECIALIZED: True},
 )
 def tilelang_wy_fast_bwd(
     # task config
@@ -247,7 +246,7 @@ def tilelang_wy_fast_bwd(
     return kernel
 
 
-@tilelang.jit(pass_configs={tilelang.PassConfigKey.TL_DISABLE_WARP_SPECIALIZED: True})
+@tilelang.jit
 def tilelang_wy_fast_bwd_split(
     # task config
     B,

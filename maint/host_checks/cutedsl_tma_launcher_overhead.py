@@ -100,7 +100,6 @@ def main():
     fn = tilelang.compile(
         program,
         target="cutedsl",
-        pass_configs={tilelang.PassConfigKey.TL_DISABLE_WARP_SPECIALIZED: True},
     )
 
     a = torch.randn((args.m, args.n), device="cuda", dtype=torch.float16)

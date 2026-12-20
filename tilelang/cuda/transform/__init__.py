@@ -3,15 +3,18 @@
 from .. import _ffi_api
 
 
+def TileGrouping():
+    """Group adjacent attention query tiles in one CTA to reuse each K/V load."""
+    return _ffi_api.TileGrouping()  # type: ignore
+
+
 def ApplyScheduleConfig():
     """Apply CUDA PassContext scheduling overrides before scheduling and layout inference."""
     return _ffi_api.ApplyScheduleConfig()  # type: ignore
 
 
 def AutoWarpSpecialization():
-    """Derive a warp-specialization schedule with the scheduler named by
-    the ``tl.enable_auto_warp_specialization`` pass config (currently
-    ``"role_based"``); a no-op when the config is unset.
+    """Derive a role-based warp-specialization schedule for eligible kernels.
 
     Eligible kernels gain stable ``tl.ws_op_id`` markers and a typed
     ``WSSchedule`` block annotation — the same surface a hand-written
@@ -182,6 +185,7 @@ def PersistThreadblock():
 
 
 __all__ = [
+    "TileGrouping",
     "ApplyScheduleConfig",
     "AnnotateDeviceBoundTmaCopies",
     "AutoWarpSpecialization",

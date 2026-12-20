@@ -63,7 +63,6 @@ def run_gemm(
     block_K,
     num_stages=3,
     num_threads=128,
-    disable_warp_specialized=False,
 ):
     program = matmul(
         M,
@@ -81,11 +80,7 @@ def run_gemm(
         num_threads,
     )
 
-    kernel = tilelang.compile(
-        program,
-        out_idx=[2],
-        pass_configs={tilelang.PassConfigKey.TL_DISABLE_WARP_SPECIALIZED: disable_warp_specialized},
-    )
+    kernel = tilelang.compile(program, out_idx=[2], pass_configs={"tl.num_stages": num_stages})
     profiler = kernel.get_profiler()
 
     def ref_program(A, B):
@@ -115,7 +110,6 @@ def test_gemm_f16f16f16_nn():
         256,
         32,
         2,
-        disable_warp_specialized=False,
     )
     run_gemm(
         512,
@@ -129,7 +123,6 @@ def test_gemm_f16f16f16_nn():
         128,
         256,
         32,
-        disable_warp_specialized=True,
     )
 
 

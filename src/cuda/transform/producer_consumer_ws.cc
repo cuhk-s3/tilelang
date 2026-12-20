@@ -2618,12 +2618,7 @@ private:
 
 tvm::transform::Pass ProducerConsumerWarpSpecialized() {
   using namespace tirx::transform;
-  auto pass_func = [=](PrimFunc f, const IRModule &m, const PassContext &ctx) {
-    // Skip if disabled.
-    if (ctx->GetConfig(kDisableWarpSpecialized, Optional<Bool>())
-            .value_or(false)) {
-      return f;
-    }
+  auto pass_func = [](PrimFunc f, const IRModule &, const PassContext &) {
     // A manual warp scope or pipeline schedule owns the statement order.
     if (HasExplicitSchedule(f->body)) {
       return f;

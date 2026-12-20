@@ -324,7 +324,7 @@ def VectorizeLoop(enable_vectorize: bool = True):
 
 
 def ConfigIndexBitwidth():
-    """Config index bitwidth.
+    """Promote indices to 64 bits when their bounds may exceed the current type.
 
     Returns
     -------

@@ -16,7 +16,7 @@ SCHEDULE_VALUES: dict[str, int | str | Sequence[int] | None] = {
     "gemm_warp_policy": 1,
     "pipeline_stage": None,
     "pipeline_order": None,
-    "tile_grouping": None,
+    "tile_grouping": None,  # Q tiles per CTA sharing each K/V load in forward attention. None or 1 disables grouping.
     "synchronization": None,
     "buffer_reuse": None,
 }
@@ -44,7 +44,8 @@ def get_schedule_options(pass_configs: Mapping[str, Any] | None = None) -> dict[
     CUDA lowering applies these options during scheduling, shared-memory
     allocation and thread synchronization.
     A None entry in pass_configs uses the managed default.
-    Manual pipeline order/stage schedules are preserved. Explicit async-copy
+    Tile grouping preserves kernels with explicit pipeline order/stage schedules
+    and leaves unmatched kernels unchanged. Explicit async-copy
     APIs retain their instruction contracts. Copy instruction preferences apply
     only to compatible global/shared memory directions.
     """

@@ -14,9 +14,6 @@ import tilelang.language as T
 import tilelang.testing
 
 
-PASS_CONFIGS = {tilelang.PassConfigKey.TL_DISABLE_WARP_SPECIALIZED: True}
-
-
 def _make_sliced_ss_kernel(k_extent, k_tile):
     """Accumulate a whole BF16 GEMM from K regions of one SMEM allocation."""
 
@@ -383,7 +380,6 @@ def test_tcgen05_ss_atom_aligned_k_slices(k_extent, k_tile):
     kernel = tilelang.compile(
         _make_sliced_ss_kernel(k_extent, k_tile),
         target="cuda",
-        pass_configs=PASS_CONFIGS,
     )
     source = kernel.get_kernel_source()
     assert "tcgen05mma_ss" in source
@@ -404,7 +400,6 @@ def test_tcgen05_ss_slice_at_offset_swizzle_atom():
     kernel = tilelang.compile(
         _make_offset_swizzle_atom_ss_kernel(),
         target="cuda",
-        pass_configs=PASS_CONFIGS,
     )
     a = torch.randn((128, 128), device="cuda", dtype=torch.bfloat16)
     b = torch.randn((128, 128), device="cuda", dtype=torch.bfloat16)
@@ -421,7 +416,6 @@ def test_tcgen05_ts_issue_only_sliced_a_and_b():
     kernel = tilelang.compile(
         _make_issue_only_sliced_ts_kernel(),
         target="cuda",
-        pass_configs=PASS_CONFIGS,
     )
     source = kernel.get_kernel_source()
     # The four K32 issues stay in the serial loop, so one instruction carries
@@ -447,7 +441,6 @@ def test_tcgen05_2cta_ts_slices_have_distinct_a_and_b_origins():
     kernel = tilelang.compile(
         _make_2cta_sliced_ts_kernel(),
         target="cuda",
-        pass_configs=PASS_CONFIGS,
     )
     source = kernel.get_kernel_source()
     # The four K32 issues stay in the serial loop, so one cooperative
@@ -473,7 +466,6 @@ def test_tcgen05_ss_k_slice_on_penultimate_axes():
     kernel = tilelang.compile(
         _make_transposed_sliced_ss_kernel(),
         target="cuda",
-        pass_configs=PASS_CONFIGS,
     )
     a = torch.randn((32, 128), device="cuda", dtype=torch.bfloat16)
     b = torch.randn((32, 64), device="cuda", dtype=torch.bfloat16)
@@ -490,7 +482,6 @@ def test_tcgen05_ts_nonzero_a_m_and_b_n_origins():
     kernel = tilelang.compile(
         _make_nonzero_mn_origin_ts_kernel(),
         target="cuda",
-        pass_configs=PASS_CONFIGS,
     )
     a = torch.randn((256, 16), device="cuda", dtype=torch.bfloat16)
     b = torch.randn((16, 128), device="cuda", dtype=torch.bfloat16)
@@ -507,7 +498,6 @@ def test_tcgen05_ts_nonzero_c_m_n_origins_compile():
     source = tilelang.compile(
         _make_nonzero_c_origin_ts_kernel(),
         target="cuda",
-        pass_configs=PASS_CONFIGS,
     ).get_kernel_source()
     ts_line = next(line for line in source.splitlines() if "tl::tcgen05mma_ts<" in line)
     assert "C_tmem" in ts_line and "+ 192" in ts_line
@@ -520,7 +510,6 @@ def test_tcgen05_ss_pinned_leading_modes_end_to_end():
     kernel = tilelang.compile(
         _make_pinned_leading_modes_ss_kernel(),
         target="cuda",
-        pass_configs=PASS_CONFIGS,
     )
     source = kernel.get_kernel_source()
     assert source.count("tl::tcgen05mma_ss<") == 1
@@ -542,7 +531,6 @@ def test_tcgen05_ss_rejects_k_origin_inside_atom(operand):
         tilelang.compile(
             _make_misaligned_ss_slice_kernel(operand),
             target="cuda",
-            pass_configs=PASS_CONFIGS,
         )
 
 
@@ -567,7 +555,6 @@ def test_tcgen05_rejects_regions_that_split_instruction_atoms(case, message):
         tilelang.compile(
             _make_region_validation_kernel(case),
             target="cuda",
-            pass_configs=PASS_CONFIGS,
         )
 
 

@@ -22,11 +22,6 @@ namespace tvm {
 namespace tl {
 namespace cuda {
 
-using SchedulerFn = ffi::Optional<WSSchedule> (*)(const tirx::SBlock &block,
-                                                  const tirx::Stmt &body,
-                                                  int worker_threads,
-                                                  const Target &target);
-
 // An id value arrives as an ffi String (loop annotations) or as a
 // StringImm (call annotations, whose values must be objects).
 inline ffi::String ExtractOpId(const ffi::Any &value) {

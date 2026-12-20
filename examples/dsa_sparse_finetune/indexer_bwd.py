@@ -13,10 +13,8 @@ BF16 = T.bfloat16
 FP32 = T.float32
 INT32 = T.int32
 
-pass_configs = {tl.PassConfigKey.TL_DISABLE_WARP_SPECIALIZED: True}
 
-
-@tl.jit(pass_configs=pass_configs)
+@tl.jit
 def tl_indexer_bwd_impl(
     IndexQ,
     Weights,

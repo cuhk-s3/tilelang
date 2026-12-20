@@ -194,7 +194,6 @@ def test_auto_ws_reg_hints_lower_into_matching_role_scopes():
             T.copy(C_local, C[by * block_m, bx * block_n])
 
     pass_configs = {
-        tl.PassConfigKey.TL_DISABLE_WARP_SPECIALIZED: False,
         tl.PassConfigKey.TL_ENABLE_FAST_MATH: False,
     }
     with tl.testing.without_kernel_cache():

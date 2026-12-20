@@ -9,9 +9,8 @@ from tilelang.backend.pass_pipeline.pipeline_utils import (
     LayoutVisual,
     allow_global_thread_synchronization,
     allow_vectorize,
-    should_disable_shared_memory_reuse,
+    get_buffer_reuse,
     should_enable_race_check,
-    should_force_let_inline,
 )
 
 from . import transform as ascend_transform
@@ -52,10 +51,8 @@ def AscendPassPipelineBody(mod: IRModule, target: Target) -> IRModule:
     )(mod)
     pass_ctx = tilelang.transform.get_pass_context()
     auto_schedule_enabled = allow_autoschedule(pass_ctx=pass_ctx)
-    disable_reuse = should_disable_shared_memory_reuse(pass_ctx=pass_ctx)
+    disable_reuse = get_buffer_reuse(pass_ctx) == "off"
 
-    if should_force_let_inline(pass_ctx=pass_ctx):
-        mod = tilelang.transform.LetInline()(mod)
     mod = tilelang.transform.AddWrapperForSingleBufStore()(mod)
     mod = tilelang.transform.LegalizeNegativeIndex()(mod)
     if should_enable_race_check(pass_ctx=pass_ctx):

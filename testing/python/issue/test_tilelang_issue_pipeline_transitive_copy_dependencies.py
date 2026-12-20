@@ -100,7 +100,7 @@ def test_transitive_tma_copy_falls_back_to_sequential(num_stages):
                 for i in T.Parallel(32):
                     B[k * 32 + i] = shared[i]
 
-    kernel = tilelang.compile(main, target="cuda", pass_configs={"tl.disable_warp_specialized": True})
+    kernel = tilelang.compile(main, target="cuda")
     data = torch.zeros((1, 8, 8, 32), dtype=torch.float16, device="cuda")
     a = torch.arange(32, dtype=torch.float16, device="cuda")
     b = torch.full((64,), -1, dtype=torch.float16, device="cuda")
@@ -124,7 +124,7 @@ def test_dependent_copy_waits_for_async_index_runtime(steps):
                 for i in T.Parallel(32):
                     B[k * 32 + i] = shared[i]
 
-    kernel = tilelang.compile(main, target="cuda", pass_configs={"tl.disable_warp_specialized": True})
+    kernel = tilelang.compile(main, target="cuda")
     ids = torch.arange(steps - 1, -1, -1, dtype=torch.int32, device="cuda") * 32
     a = torch.arange(length, dtype=torch.float32, device="cuda")
     b = torch.full_like(a, -1)

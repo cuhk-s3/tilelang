@@ -17,7 +17,7 @@ def get_streamk_tiles(total_tiles, num_clusters):
     return total_tiles % num_clusters
 
 
-@tilelang.jit(pass_configs={tilelang.PassConfigKey.TL_DISABLE_THREAD_STORAGE_SYNC: True})
+@tilelang.jit
 def gemm_streamk_2cta(
     A,
     B,

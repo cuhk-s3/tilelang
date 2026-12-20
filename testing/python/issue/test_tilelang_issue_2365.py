@@ -25,7 +25,6 @@ def test_issue_2365():
         out_idx=[2],
         pass_configs={
             tilelang.PassConfigKey.TL_DISABLE_TMA_LOWER: True,
-            tilelang.PassConfigKey.TL_DISABLE_WARP_SPECIALIZED: True,
         },
     )  # crashes here
 

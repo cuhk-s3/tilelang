@@ -5,7 +5,7 @@ import tilelang
 import tilelang.language as T
 
 
-@tilelang.jit(pass_configs={"tl.disable_tma_lower": True, "tl.disable_warp_specialized": True})
+@tilelang.jit(pass_configs={"tl.disable_tma_lower": True})
 def grouped_gemm_fwd(
     A, B, batch_sizes, batch_offsets, batch_padded_offsets, block_M, block_N, block_K, num_stages=2, threads=128, dtype=T.float16
 ):
@@ -149,7 +149,7 @@ def construct_inputs(batch_sizes_list, K, M, trans_b, padding_M, device, dtype):
     return A, B, C, batch_sizes, batch_offsets, batch_padded_offsets
 
 
-@tilelang.jit(pass_configs={"tl.disable_tma_lower": True, "tl.disable_warp_specialized": True})
+@tilelang.jit(pass_configs={"tl.disable_tma_lower": True})
 def grouped_gemm_bwd(A, B, batch_sizes, batch_offsets, block_M, block_N, block_K, num_stages=2, threads=128, dtype=T.float16):
     """
     args:

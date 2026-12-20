@@ -8,9 +8,7 @@ import gc
 
 
 def test_tilelang_globals_leak():
-    @tilelang.jit(
-        pass_configs={tilelang.PassConfigKey.TL_DISABLE_WARP_SPECIALIZED: True},
-    )
+    @tilelang.jit
     def get_dummy_kernel():
         @T.prim_func
         def dummy_kernel(

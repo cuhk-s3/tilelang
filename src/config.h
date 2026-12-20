@@ -114,15 +114,6 @@ inline bool VectorizePlannerVerboseEnabled() {
 }
 
 /*!
- * \brief Check if 256-bit vectorization is disabled.
- */
-inline bool Vectorize256Disabled() {
-  auto ctxt = tvm::transform::PassContext::Current();
-  return ctxt->GetConfig("tl.disable_vectorize_256", ffi::Optional<Bool>())
-      .value_or(Bool(false));
-}
-
-/*!
  * \brief The ``#line`` emission level from ``tl.emit_line_directives``.
  *
  * Returns 0 when disabled (default), 1 for one directive per spanned

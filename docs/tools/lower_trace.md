@@ -367,10 +367,9 @@ IR Lower Trace uses three cooperating layers:
    process-global FFI. When no session is active, the registry invokes the
    underlying codegen directly.
 
-Pass records are appended **at runtime** (not pre-registered), so conditional
-passes that are skipped at runtime — e.g. `LetInline` when
-`should_force_let_inline()` is `False` — simply do not appear, leaving no
-phantom/skipped slots. The HTML report is flushed **incrementally** after every
+LowerTrace adds a record only when a pass runs. For example, when CPU
+parallelism is off, the trace has no entry for `MarkCPUAtomics`.
+The HTML report is flushed **incrementally** after every
 pass (O(n) total cost), so partial results survive even a crash or `SIGKILL`.
 
 When one logical compilation uses multiple PassContexts (for example grouped

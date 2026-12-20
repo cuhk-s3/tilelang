@@ -12,10 +12,8 @@ BF16 = T.bfloat16
 FP32 = T.float32
 INT32 = T.int32
 
-pass_configs = {tilelang.PassConfigKey.TL_DISABLE_WARP_SPECIALIZED: True}
 
-
-@tilelang.jit(pass_configs=pass_configs)
+@tilelang.jit
 def tl_sparse_mla_topk_reducesum_impl(
     Q,
     KV,

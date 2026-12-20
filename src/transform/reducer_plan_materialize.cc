@@ -10,12 +10,10 @@
  * communicate (finalize plan), and how many times each update executes
  * (multiplicity markers).
  *
- * Two physical plans exist. The reducer's solved PartialFragment IS the
- * plan (LayoutInference is the authority: update nests propose the induced
- * projection when every per-site proof passes, the engine widens on
- * multi-site disagreement, zero-update epochs are seeded wide,
- * tl.reducer_force_baseline pins the proposal): its algebra is the
- * storage, CombineSize/CombineSteps the communication, and the
+ * The solved PartialFragment determines the physical plan. LayoutInference
+ * proposes the induced projection when every per-site proof passes, widens
+ * on disagreement, and seeds zero-update epochs with the wide plan.
+ * CombineSize and CombineSteps describe the communication. The
  * FullParticipant object (combine == replicate == participants,
  * thread == _rep) marks the wide fallback. This pass only derives the
  * lowering details that live outside the layout — packed lanes from the
@@ -46,8 +44,6 @@
  *
  * Common rules: partials initialize to the combine identity; an optional
  * seed is combined exactly once per logical output after the collective.
- * The pass config `tl.reducer_force_baseline` disables narrow plans for
- * differential testing.
  */
 
 #include "support/check.h"
@@ -688,8 +684,8 @@ public:
       // CombineSteps the communication). The FullParticipant object
       // (combine == replicate == participant extent, thread == _rep) is the
       // wide fallback: engine-widened multi-site disagreement, zero-update
-      // seeds, per-site proof rejections and tl.reducer_force_baseline all
-      // resolve to it at proposal/commit time. Anything else is a proven
+      // seeds and per-site proof rejections all resolve to it at proposal
+      // or commit time. Anything else is a proven
       // narrow plan — including all-combine nodes with no copy groups
       // (W == rep < participants), which keep compact storage and
       // unguarded updates. Only the destination-containment lowerability
@@ -1285,9 +1281,6 @@ using namespace tirx::transform;
 
 tvm::transform::Pass ReducerPlanAndMaterialize() {
   auto pass_func = [=](PrimFunc f, IRModule m, PassContext ctx) {
-    // tl.reducer_force_baseline acts at the proposal side (ParallelOp pins
-    // the partial to FullParticipant), so the node this pass reads back
-    // already reflects it.
     return ReducerPlanAndMaterializeRewriter::Substitute(std::move(f));
   };
   return CreatePrimFuncPass(pass_func, 0, "tl.ReducerPlanAndMaterialize", {});

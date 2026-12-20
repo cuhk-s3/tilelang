@@ -18,7 +18,6 @@ from tvm.tirx import Evaluate, For, PyStmtExprVisitor
 sm89_target = tvm.target.Target({"kind": "cuda", "arch": "sm_89"})
 # Warp specialization needs TMA (sm_90+); used for the ordering tests below.
 sm90_target = tvm.target.Target({"kind": "cuda", "arch": "sm_90"})
-_AUTO_WS_CONFIG = {tl.PassConfigKey.TL_ENABLE_AUTO_WARP_SPECIALIZATION.value: "role_based"}
 
 
 def _run_prologue(func, target=sm90_target, pass_config=None):
@@ -213,22 +212,10 @@ def test_continue_in_pipelined_loop_not_warp_specialized():
 
 
 @tilelang.testing.requires_cuda
-def test_irregular_pipelined_loop_not_auto_warp_specialized():
-    # AutoWarpSpecialization does not require num_stages (ScopeStages falls
-    # back to 1), so stripping pipeline annotations alone is not enough:
-    # PreprocessIR's CheckCalls must also decline tirx.continue_loop and
-    # tirx.break_loop so auto WS leaves irregular loops sequential.
-    for exit_kind in ("continue", "break"):
-        ir = _run_prologue(_make(exit_kind, "Pipelined"), pass_config=_AUTO_WS_CONFIG)
-        assert not _is_warp_specialized(ir)
-
-
-@tilelang.testing.requires_cuda
 def test_eligible_pipelined_loop_still_warp_specialized():
     # Control for the tests above: a pipelined loop without an exit must
-    # still be warp-specialized on sm_90 under both default WS and auto WS.
+    # still be warp-specialized on sm_90.
     assert _is_warp_specialized(_run_prologue(_make("if", "Pipelined")))
-    assert _is_warp_specialized(_run_prologue(_make("if", "Pipelined"), pass_config=_AUTO_WS_CONFIG))
 
 
 if __name__ == "__main__":
@@ -238,6 +225,5 @@ if __name__ == "__main__":
     test_continue_in_serial_loop_unchanged()
     test_break_in_nested_loop_keeps_pipelining()
     test_continue_in_pipelined_loop_not_warp_specialized()
-    test_irregular_pipelined_loop_not_auto_warp_specialized()
     test_eligible_pipelined_loop_still_warp_specialized()
     print("all tests passed")

@@ -304,9 +304,6 @@ def run_fp4_unpacked_x_fp8(M: int = 128, N: int = 256, K: int = 128) -> None:
         program,
         out_idx=[2],
         target="cuda",
-        pass_configs={
-            tilelang.PassConfigKey.TL_DISABLE_WARP_SPECIALIZED: True,
-        },
     )
     src = kernel.get_kernel_source()
     print(src)
@@ -339,9 +336,6 @@ def run_blockscaled_mxfp4_x_mxfp8(M: int = 128, N: int = 256, K: int = 128) -> N
         program,
         out_idx=[4],
         target="cuda",
-        pass_configs={
-            tilelang.PassConfigKey.TL_DISABLE_WARP_SPECIALIZED: True,
-        },
     )
     src = kernel.get_kernel_source()
     assert "tcgen05mma_blockscaled_ss" in src

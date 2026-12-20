@@ -58,9 +58,8 @@ def test_parallel_static_extent():
     torch.testing.assert_close(result, data + 1.0, atol=1e-5, rtol=1e-5)
 
 
-@pytest.mark.parametrize("enable_let_inline", [False, True])
 @pytest.mark.parametrize("rows,cols,threads,thread_start", [(1, 2, 2, 0), (2, 8, 4, 0), (3, 5, 8, 0), (2, 8, 8, 4)])
-def test_parallel_let_indices(rows, cols, threads, thread_start, enable_let_inline):
+def test_parallel_let_indices(rows, cols, threads, thread_start):
     if not torch.cuda.is_available():
         pytest.skip("CUDA or ROCm runtime unavailable")
     size = 2 * rows * cols + 8
@@ -78,9 +77,8 @@ def test_parallel_let_indices(rows, cols, threads, thread_start, enable_let_inli
                     idx = offset + j + 4
                     B[idx] = B[idx] + 5
 
-    config = {tilelang.PassConfigKey.TL_SIMPLIFY: {tilelang.PassConfigKey.TL_SIMPLIFY_ENABLE_LET_INLINE: enable_let_inline}}
     target = "hip" if torch.version.hip else "cuda"
-    kernel = tilelang.compile(main, target=target, execution_backend="tvm_ffi", pass_configs=config)
+    kernel = tilelang.compile(main, target=target, execution_backend="tvm_ffi")
     data = torch.arange(size, dtype=torch.int32, device="cuda")
     output = torch.full_like(data, -7)
     kernel(data, output)

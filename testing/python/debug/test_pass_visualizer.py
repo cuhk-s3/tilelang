@@ -270,7 +270,7 @@ def test_build_pass_data_observes_canonical_prologue(monkeypatch):
 
 
 @tilelang.testing.requires_cuda
-def test_build_pass_data_respects_jit_pass_configs(tmp_path):
+def test_build_pass_data_respects_jit_race_check_config(tmp_path, monkeypatch):
     """Conditional stages use the analyzed JITImpl's real PassContext config."""
     import os
 
@@ -281,18 +281,19 @@ def test_build_pass_data_respects_jit_pass_configs(tmp_path):
     )
     with open(kernel_path) as f:
         source = f.read()
+    monkeypatch.delenv("TILELANG_ENABLE_DATA_RACE_CHECK", raising=False)
     source = source.replace(
         "@tilelang.jit(out_idx=[-1])",
-        '@tilelang.jit(out_idx=[-1], pass_configs={"tl.disable_warp_specialized": True})',
+        '@tilelang.jit(out_idx=[-1], pass_configs={"tl.disable_data_race_check": False})',
     )
-    configured_path = tmp_path / "gemm_relu_no_ws.py"
+    configured_path = tmp_path / "gemm_relu_race_check.py"
     configured_path.write_text(source)
 
     kwargs = {"M": 128, "N": 128, "K": 128, "block_M": 64, "block_N": 64, "block_K": 32}
     _name, stages = build_pass_data(str(configured_path), None, "cuda", kwargs, source)
 
     stage_names = [st["name"] for st in stages]
-    assert not any("ProducerConsumerWarpSpecialized" in name for name in stage_names)
+    assert any("VerifyParallelLoop" in name for name in stage_names)
 
 
 if __name__ == "__main__":

@@ -2115,17 +2115,9 @@ using namespace tirx::transform;
 namespace transform {
 
 tvm::transform::Pass AscendThreadSync(const String &storage_scope) {
-  auto pass_func = [storage_scope](PrimFunc f, const IRModule &m,
-                                   const PassContext &ctx) {
-    auto *n = f.CopyOnWrite();
-    // Check if thread storage sync is disabled
-    bool disable_syncthreads =
-        ctx->GetConfig(kDisableThreadStorageSync, Bool(false)).value()->value;
-    if (disable_syncthreads) {
-      return f;
-    }
+  auto pass_func = [storage_scope](PrimFunc f, const IRModule &,
+                                   const PassContext &) {
     return tl::AscendThreadSync(std::move(f), storage_scope);
-    ;
   };
   return CreatePrimFuncPass(pass_func, 0, "tl.AscendThreadSync", {});
 }

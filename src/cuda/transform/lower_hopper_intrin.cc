@@ -28,9 +28,9 @@ using namespace ffi;
 #if (CUDA_MAJOR_VERSION >= 12)
 class LowerHopperIntrin : public StmtExprMutator {
 public:
-  static PrimFunc Substitute(PrimFunc &f, bool disable_shuffle_elect) {
+  static PrimFunc Substitute(PrimFunc &f) {
     PrimFuncNode *fptr = f.CopyOnWrite();
-    LowerHopperIntrin substituter(disable_shuffle_elect);
+    LowerHopperIntrin substituter;
     fptr->body = substituter.VisitStmt(f->body);
     // Collect prologue/epilogue statements for host-side setup/teardown
     Array<Stmt> prologue_stmts;
@@ -158,12 +158,7 @@ public:
           return AttrStmt(op->node, op->attr_key, op->value, body);
         } else {
           Array<Stmt> stmt_seq;
-          PrimExpr condition;
-          if (!disable_shuffle_elect_) {
-            condition = Call(DataType::Bool(), tl_shuffle_elect(), {0});
-          } else {
-            condition = EQ(iv->var, 0);
-          }
+          PrimExpr condition = Call(DataType::Bool(), tl_shuffle_elect(), {0});
           auto stmts = prefetch_calls_;
           auto stmt_ = IfThenElse(condition,
                                   stmts.size() > 1 ? SeqStmt(stmts) : stmts[0]);
@@ -264,18 +259,13 @@ private:
   std::unordered_map<Call, Var, StructuralHash, ExprDeepEqual> desc_map_;
   std::vector<DescInit> desc_inits_;
   Map<Var, Array<PrimExpr>> init_desc_arg_map_;
-  LowerHopperIntrin(bool disable_shuffle_elect)
-      : disable_shuffle_elect_(disable_shuffle_elect) {}
-  bool disable_shuffle_elect_;
 };
 
 using namespace tirx::transform;
 
 tvm::transform::Pass LowerHopperIntrin() {
-  auto pass_func = [=](PrimFunc f, const IRModule &m, PassContext ctx) {
-    bool disable_shuffle_elect =
-        ctx->GetConfig<Bool>(kDisableShuffleElect, Bool(false)).value();
-    return LowerHopperIntrin::Substitute(f, disable_shuffle_elect);
+  auto pass_func = [](PrimFunc f, const IRModule &, const PassContext &) {
+    return LowerHopperIntrin::Substitute(f);
   };
   return CreatePrimFuncPass(pass_func, 0, "tl.LowerHopperIntrin", {});
 }

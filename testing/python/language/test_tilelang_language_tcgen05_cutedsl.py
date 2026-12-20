@@ -13,8 +13,6 @@ import tilelang
 import tilelang.language as T
 import tilelang.testing
 
-_PASS_CONFIGS = {tilelang.PassConfigKey.TL_DISABLE_WARP_SPECIALIZED: True}
-
 # (name, shape, tmem forward fn, threads, wrapper the copies must use)
 LAYOUT_CASES = [
     # (128,128):(1@0,1@1) -- the sub-partition-filling baseline.
@@ -66,7 +64,6 @@ def test_tmem_copy_roundtrip_cutedsl(name, shape, forward, threads, wrapper):
     kernel = tilelang.compile(
         _make_roundtrip_kernel(shape, forward, threads),
         target="cutedsl",
-        pass_configs=_PASS_CONFIGS,
     )
     source = kernel.get_kernel_source()
     assert f"tl.tcgen05_st_{wrapper}" in source, f"{name} must store through {wrapper}"
@@ -128,7 +125,6 @@ def test_tcgen05_ts_gemm_tmem_a_correctness_cutedsl(M):
     kernel = tilelang.compile(
         _make_ts_gemm_kernel(M, N, K),
         target="cutedsl",
-        pass_configs=_PASS_CONFIGS,
     )
     # M=64 must go through the half-subpartition wrappers, M=128 must not.
     source = kernel.get_kernel_source()

@@ -50,7 +50,7 @@ def test_num_stages_zero_pure_tma_does_not_auto_warp_specialize():
                     ],
                 )
 
-    pass_configs = {tilelang.PassConfigKey.TL_ENABLE_FAST_MATH: False, tilelang.PassConfigKey.TL_DISABLE_WARP_SPECIALIZED: False}
+    pass_configs = {tilelang.PassConfigKey.TL_ENABLE_FAST_MATH: False}
     kernel = _compile_tvm_ffi(copy_loop_num_stages_zero, pass_configs, out_idx=[1])
 
     src = kernel.get_kernel_source()
@@ -95,7 +95,7 @@ def test_num_stages_one_pure_tma_keeps_auto_warp_specialize():
                     ],
                 )
 
-    pass_configs = {tilelang.PassConfigKey.TL_ENABLE_FAST_MATH: False, tilelang.PassConfigKey.TL_DISABLE_WARP_SPECIALIZED: False}
+    pass_configs = {tilelang.PassConfigKey.TL_ENABLE_FAST_MATH: False}
     kernel = _compile_tvm_ffi(copy_loop_num_stages_one, pass_configs, out_idx=[1])
 
     src = kernel.get_kernel_source()
@@ -142,7 +142,7 @@ def test_guarded_pure_tma_pipeline_keeps_auto_warp_specialize():
                         ],
                     )
 
-    pass_configs = {tilelang.PassConfigKey.TL_ENABLE_FAST_MATH: False, tilelang.PassConfigKey.TL_DISABLE_WARP_SPECIALIZED: False}
+    pass_configs = {tilelang.PassConfigKey.TL_ENABLE_FAST_MATH: False}
     kernel = _compile_tvm_ffi(guarded_copy_loop, pass_configs, out_idx=[1])
 
     src = kernel.get_kernel_source()
@@ -181,7 +181,7 @@ def test_num_stages_zero_cp_async_only_does_not_auto_warp_specialize():
                 for i in T.serial(bytes_per_copy):
                     y[ko * bytes_per_copy + i] = x_shared[i]
 
-    pass_configs = {tilelang.PassConfigKey.TL_ENABLE_FAST_MATH: False, tilelang.PassConfigKey.TL_DISABLE_WARP_SPECIALIZED: False}
+    pass_configs = {tilelang.PassConfigKey.TL_ENABLE_FAST_MATH: False}
     kernel = _compile_tvm_ffi(cp_async_only_num_stages_zero, pass_configs, out_idx=[1])
 
     src = kernel.get_kernel_source()
@@ -221,7 +221,7 @@ def test_num_stages_one_cp_async_only_keeps_non_ws_launch_shape():
                 for i in T.serial(bytes_per_copy):
                     y[ko * bytes_per_copy + i] = x_shared[i]
 
-    pass_configs = {tilelang.PassConfigKey.TL_ENABLE_FAST_MATH: False, tilelang.PassConfigKey.TL_DISABLE_WARP_SPECIALIZED: False}
+    pass_configs = {tilelang.PassConfigKey.TL_ENABLE_FAST_MATH: False}
     kernel = _compile_tvm_ffi(cp_async_only_num_stages_one, pass_configs, out_idx=[1])
 
     src = kernel.get_kernel_source()
@@ -281,7 +281,7 @@ def test_num_stages_one_mixed_tma_cp_async_keeps_auto_ws():
                 for i in T.serial(cp_async_bytes):
                     meta_out[ko * cp_async_bytes + i] = meta_shared[i]
 
-    pass_configs = {tilelang.PassConfigKey.TL_ENABLE_FAST_MATH: False, tilelang.PassConfigKey.TL_DISABLE_WARP_SPECIALIZED: False}
+    pass_configs = {tilelang.PassConfigKey.TL_ENABLE_FAST_MATH: False}
     kernel = _compile_tvm_ffi(mixed_async_num_stages_one, pass_configs, out_idx=[2, 3])
 
     src = kernel.get_kernel_source()
@@ -324,7 +324,7 @@ def test_mixed_tma_cp_async_shared_stage_barriers():
 
             T.copy(C_local, C[by * block_m, bx * block_n])
 
-    pass_configs = {tilelang.PassConfigKey.TL_ENABLE_FAST_MATH: False, tilelang.PassConfigKey.TL_DISABLE_WARP_SPECIALIZED: False}
+    pass_configs = {tilelang.PassConfigKey.TL_ENABLE_FAST_MATH: False}
     kernel = _compile_tvm_ffi(mixed_gemm_shared_barrier, pass_configs, out_idx=[2])
 
     src = kernel.get_kernel_source()
@@ -388,7 +388,7 @@ def test_sparse_ws_regular_metadata_copy_stays_in_producer():
 
             T.copy(C_local, C[by * block_m, bx * block_n])
 
-    pass_configs = {tilelang.PassConfigKey.TL_ENABLE_FAST_MATH: False, tilelang.PassConfigKey.TL_DISABLE_WARP_SPECIALIZED: False}
+    pass_configs = {tilelang.PassConfigKey.TL_ENABLE_FAST_MATH: False}
     kernel = _compile_tvm_ffi(sparse_tensorcore_metadata_copy, pass_configs, out_idx=[3])
 
     src = kernel.get_kernel_source()
@@ -481,7 +481,7 @@ def test_pure_tma_consumer_local_init_does_not_leak_into_producer():
             T.copy(acc_o, O_shared)
             T.copy(O_shared, Output[bz, by, bx * block_m : (bx + 1) * block_m, :])
 
-    pass_configs = {tilelang.PassConfigKey.TL_ENABLE_FAST_MATH: False, tilelang.PassConfigKey.TL_DISABLE_WARP_SPECIALIZED: False}
+    pass_configs = {tilelang.PassConfigKey.TL_ENABLE_FAST_MATH: False}
     kernel = _compile_tvm_ffi(sparse_flash_attn, pass_configs, out_idx=[4])
 
     src = kernel.get_kernel_source()
@@ -557,7 +557,7 @@ def test_pure_tma_fragment_mask_copy_initializes_consumer_branch():
 
             T.copy(acc_s, Output[bz, by, bx * block_m : (bx + 1) * block_m, :])
 
-    pass_configs = {tilelang.PassConfigKey.TL_ENABLE_FAST_MATH: False, tilelang.PassConfigKey.TL_DISABLE_WARP_SPECIALIZED: False}
+    pass_configs = {tilelang.PassConfigKey.TL_ENABLE_FAST_MATH: False}
     kernel = _compile_tvm_ffi(sparse_attention_mask_copy, pass_configs, out_idx=[3])
 
     src = kernel.get_kernel_source()

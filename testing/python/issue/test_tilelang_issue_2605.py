@@ -44,5 +44,4 @@ def test_gemm_sp_rejects_per_tile_k_tail():
         tilelang.compile(
             _make_sparse_gemm(K=192, block_K=96),
             target="cuda",
-            pass_configs={tilelang.PassConfigKey.TL_DISABLE_WARP_SPECIALIZED: True},
         )

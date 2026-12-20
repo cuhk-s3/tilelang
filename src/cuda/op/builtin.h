@@ -36,15 +36,9 @@ static constexpr const char *kHasTMA = "tl.has_tma";
 
 // CUDA-specific pass configuration keys. Their string values remain stable
 // because they are part of the Python PassContext interface.
-static constexpr const char *kDisableWarpSpecialized =
-    "tl.disable_warp_specialized";
-static constexpr const char *kEnableAutoWarpSpecialization =
-    "tl.enable_auto_warp_specialization";
 static constexpr const char *kDisableTMALower = "tl.disable_tma_lower";
 static constexpr const char *kPtxasRegisterUsageLevel =
     "tl.ptxas_register_usage_level";
-static constexpr const char *kPtxasAllowExpensiveOptimizations =
-    "tl.ptxas_allow_expensive_optimizations";
 static constexpr const char *kPtxasDefLoadCache = "tl.ptxas_def_load_cache";
 static constexpr const char *kPtxasDefStoreCache = "tl.ptxas_def_store_cache";
 static constexpr const char *kPtxasForceLoadCache = "tl.ptxas_force_load_cache";
@@ -52,26 +46,10 @@ static constexpr const char *kPtxasForceStoreCache =
     "tl.ptxas_force_store_cache";
 static constexpr const char *kPtxasOptLevel = "tl.ptxas_opt_level";
 static constexpr const char *kPtxasMaxRRegCount = "tl.ptxas_maxrregcount";
-static constexpr const char *kPtxasRegAllocOptLevel =
-    "tl.ptxas_reg_alloc_opt_level";
 static constexpr const char *kPtxasMinNCtaPerSM = "tl.ptxas_minnctapersm";
-static constexpr const char *kPtxasFmad = "tl.ptxas_fmad";
-static constexpr const char *kPtxasDisableOptimizerConstants =
-    "tl.ptxas_disable_optimizer_constants";
 static constexpr const char *kPtxasOptimizeFloatAtomics =
     "tl.ptxas_optimize_float_atomics";
-static constexpr const char *kPtxasDontMergeBasicBlocks =
-    "tl.ptxas_dont_merge_basicblocks";
-static constexpr const char *kPtxasReturnAtEnd = "tl.ptxas_return_at_end";
-static constexpr const char *kPtxasFastCompile = "tl.ptxas_fast_compile";
-static constexpr const char *kDisableVectorize256 = "tl.disable_vectorize_256";
-static constexpr const char *kEnableFP32x2Reduction =
-    "tl.enable_fp32x2_reduction";
-static constexpr const char *kDisableWGMMA = "tl.disable_wgmma";
-static constexpr const char *kDisableShuffleElect = "tl.disable_shuffle_elect";
 static constexpr const char *kEnableLowerLDGSTG = "tl.enable_lower_ldgstg";
-static constexpr const char *kEnableLowerLDGSTGPredicated =
-    "tl.enable_lower_ldgstg_predicated";
 
 // CUDA scheduling options in tilelang.cuda.compile_options.schedule.
 static constexpr const char *kScheduleNumStages = "tl.num_stages";
@@ -83,7 +61,6 @@ static constexpr const char *kSchedulePipelineStage = "tl.pipeline_stage";
 static constexpr const char *kSchedulePipelineOrder = "tl.pipeline_order";
 static constexpr const char *kScheduleTileGrouping = "tl.tile_grouping";
 static constexpr const char *kScheduleSynchronization = "tl.synchronization";
-static constexpr const char *kScheduleBufferReuse = "tl.buffer_reuse";
 
 // fast math related op
 // __exp(x) - fast exponential

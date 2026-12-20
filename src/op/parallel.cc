@@ -635,14 +635,6 @@ PartialFragment ParallelOpNode::ProposeReducerPartial(
   if (extent_ptr == nullptr || min_ptr == nullptr) {
     narrow_reject = "non-constant thread bounds";
     proposal = wide();
-  } else if (tvm::transform::PassContext::Current()
-                 ->GetConfig<Bool>(kReducerForceBaseline, Bool(false))
-                 .value()) {
-    // tl.reducer_force_baseline pins the whole epoch to the wide plan; the
-    // decision now lives in the solved partial layout, so the pin applies at
-    // the proposal, and the materializer just reads it back.
-    narrow_reject = "forced baseline (tl.reducer_force_baseline)";
-    proposal = wide();
   } else {
     ReducerUpdateSiteHint hint;
     hint.loop_layout = loop_layout_;

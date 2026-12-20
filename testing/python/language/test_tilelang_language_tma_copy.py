@@ -88,7 +88,6 @@ def run_gemm_tma_copy(num_stages):
     kernel = tilelang.compile(
         program,
         out_idx=[2],
-        pass_configs={tilelang.PassConfigKey.TL_DISABLE_WARP_SPECIALIZED: True},
     )
     print(kernel.get_kernel_source())
     profiler = kernel.get_profiler()
@@ -358,7 +357,6 @@ def test_tma_load_wide_linear_fixed_slice_with_unaligned_global_shape():
     kernel = tilelang.compile(
         main,
         out_idx=[1],
-        pass_configs={tilelang.PassConfigKey.TL_DISABLE_WARP_SPECIALIZED: True},
     )
     source = kernel.get_kernel_source()
     assert "CUtensorMap" in source
@@ -394,7 +392,6 @@ def test_tma_store_wide_linear_fixed_slice_with_unaligned_global_shape():
 
     kernel = tilelang.compile(
         main,
-        pass_configs={tilelang.PassConfigKey.TL_DISABLE_WARP_SPECIALIZED: True},
     )
     source = kernel.get_kernel_source()
     assert "CUtensorMap" in source
@@ -431,7 +428,6 @@ def test_tma_load_oob_fill_with_non_aligned_global_extent():
     kernel = tilelang.compile(
         main,
         out_idx=[1],
-        pass_configs={tilelang.PassConfigKey.TL_DISABLE_WARP_SPECIALIZED: True},
     )
     assert "tl::tma_load" in kernel.get_kernel_source()
     block = _tma_descriptor_init_block(kernel.get_host_source(), "A_desc")
@@ -519,7 +515,6 @@ def run_gemm_tma_copy_store(num_stages):
     kernel = tilelang.compile(
         program,
         out_idx=[2],
-        pass_configs={tilelang.PassConfigKey.TL_DISABLE_WARP_SPECIALIZED: True},
     )
     print(kernel.get_kernel_source())
     profiler = kernel.get_profiler()
@@ -634,7 +629,6 @@ def run_fp4_tma_copy_roundtrip():
     kernel = tilelang.compile(
         program,
         out_idx=[1],
-        pass_configs={tilelang.PassConfigKey.TL_DISABLE_WARP_SPECIALIZED: True},
     )
     device_source = kernel.get_kernel_source()
     host_source = kernel.get_host_source()
@@ -727,7 +721,7 @@ def test_device_bound_pointer_keeps_descriptorless_bulk1d():
 
 
 @tilelang.testing.requires_cuda
-def test_device_bound_descriptor_tma_is_rejected_when_ws_disabled():
+def test_device_bound_descriptor_tma_is_rejected_before_codegen():
     @T.prim_func
     def main(src_ptrs: T.Tensor((1,), T.ptr)):
         with T.Kernel(threads=128):
@@ -741,12 +735,9 @@ def test_device_bound_descriptor_tma_is_rejected_when_ws_disabled():
             T.copy(src[0, 0], src_shared, prefer_instruction="tma")
 
     target = tvm.target.Target({"kind": "cuda", "arch": "sm_90"})
-    pass_configs = {
-        tilelang.PassConfigKey.TL_DISABLE_WARP_SPECIALIZED.value: True,
-    }
     with (
         target,
-        tvm.transform.PassContext(config=pass_configs),
+        tvm.transform.PassContext(config={"tl.prefer_instruction": "tma"}),
         pytest.raises(
             tvm.TVMError,
             match="bound inside the device function body",
@@ -764,7 +755,6 @@ def run_fp4_tma_copy_unpacked_smem_load():
     kernel = tilelang.compile(
         program,
         target="cuda",
-        pass_configs={tilelang.PassConfigKey.TL_DISABLE_WARP_SPECIALIZED: True},
     )
     device_source = kernel.get_kernel_source()
     host_source = kernel.get_host_source()

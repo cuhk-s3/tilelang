@@ -19,7 +19,7 @@ INT32_BYTES = 4
 MISALIGNING_PAD_ELEMS = 32
 
 
-@tilelang.jit(pass_configs={tilelang.PassConfigKey.TL_DISABLE_THREAD_STORAGE_SYNC: True})
+@tilelang.jit
 def _make_swizzled_tma_copy_kernel(pad_elems: int, dtype: str, columns: int):
     elems_per_thread = TILE_M * columns // THREADS
 

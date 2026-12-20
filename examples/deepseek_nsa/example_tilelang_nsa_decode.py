@@ -9,11 +9,9 @@ tilelang.testing.set_random_seed(42)
 
 
 # TODO(lei): workaround, as threads is not divisible by warp group size,
-# auto warp specialization may have some bugs.
 @tilelang.jit(
     pass_configs={
         tilelang.PassConfigKey.TL_DISABLE_TMA_LOWER: True,
-        tilelang.PassConfigKey.TL_DISABLE_WARP_SPECIALIZED: True,
         tilelang.PassConfigKey.TL_ENABLE_FAST_MATH: True,
     },
 )

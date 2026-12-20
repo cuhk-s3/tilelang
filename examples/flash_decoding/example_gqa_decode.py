@@ -47,13 +47,8 @@ def get_heuristic_config() -> Tuple[Dict, int]:
     return cfg, sm_version
 
 
-# TODO(lei): fix warp specialized pass
-def get_pass_configs():
-    return {tilelang.PassConfigKey.TL_DISABLE_WARP_SPECIALIZED: True}
-
-
 @autotune(configs=get_configs(), warmup=10, rep=10)
-@tilelang.jit(out_idx=[4], pass_configs=get_pass_configs())
+@tilelang.jit(out_idx=[4])
 def flashattn(batch, heads, groups, seqlen_kv, dim, block_N, block_H, num_split, num_stages, threads):
     scale = (1.0 / dim) ** 0.5 * 1.44269504  # log2(e)
     shape_q = [batch, heads, dim]

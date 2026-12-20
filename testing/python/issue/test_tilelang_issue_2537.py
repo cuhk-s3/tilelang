@@ -21,16 +21,8 @@ from tilelang.language import GemmWarpPolicy
 # Front-end error emitted by the fixed partition search.
 _REJECT = "No valid warp partition"
 
-# Tests whose docstring reasons about the *default MMA* search must pin the
-# backend: on sm_90 `SelectInst` silently reroutes any M >= 64 / warps % 4 == 0
-# shape to the WGMMA search, which is a different code path with different
-# constraints (and, for N = 104, a pre-existing descriptor-layer limitation
-# unrelated to the partition search).  Shapes with M < 64 or an odd warp count
-# can never take the WGMMA route and need no pin.
-_FORCE_MMA = {"tl.disable_wgmma": True}
 
-
-def _matmul(M, N, K, threads, policy):
+def _compile_matmul(M, N, K, threads, policy):
     """Single-block GEMM with an M x N accumulator fragment."""
 
     @T.prim_func
@@ -45,11 +37,12 @@ def _matmul(M, N, K, threads, policy):
             T.gemm(A_shared, B_shared, C_frag, policy=policy)
             T.copy(C_frag, C)
 
-    return main
+    # Keep the managed schedule default from overriding the policy under test.
+    return tilelang.compile(main, out_idx=[2], pass_configs={"tl.gemm_warp_policy": int(policy)})
 
 
-def _check(M, N, K, threads, policy, pass_configs=None):
-    kernel = tilelang.compile(_matmul(M, N, K, threads, policy), out_idx=[2], pass_configs=pass_configs)
+def _check(M, N, K, threads, policy):
+    kernel = _compile_matmul(M, N, K, threads, policy)
     torch.manual_seed(0)
     A = torch.randint(0, 3, (M, K), dtype=torch.float16, device="cuda")
     B = torch.randint(0, 3, (K, N), dtype=torch.float16, device="cuda")
@@ -68,7 +61,7 @@ def test_square_uncovered_n_rejected():
     """Issue #2537 repro: Square, N=104, 12 warps picked n_warp=12 and left
     columns 96..103 unwritten (12 * (104 // 12) = 96).  Must reject now."""
     with pytest.raises(Exception, match=_REJECT):
-        tilelang.compile(_matmul(16, 104, 32, 384, GemmWarpPolicy.Square), out_idx=[2])
+        _compile_matmul(16, 104, 32, 384, GemmWarpPolicy.Square)
 
 
 @tilelang.testing.requires_cuda
@@ -76,24 +69,21 @@ def test_square_uncovered_m_rejected():
     """M-axis sibling: Square, M=288, 17 warps picked m_warp=17 and left rows
     272..287 unwritten (17 * (288 // 17) = 272).  Must reject now."""
     with pytest.raises(Exception, match=_REJECT):
-        tilelang.compile(_matmul(288, 8, 32, 544, GemmWarpPolicy.Square), out_idx=[2])
+        _compile_matmul(288, 8, 32, 544, GemmWarpPolicy.Square)
 
 
 @tilelang.testing.requires_cuda
 def test_fullrow_uncovered_n_rejected():
     """FullRow, M=16 forces m_warp=1, n_warp=12 does not cover N=104."""
     with pytest.raises(Exception, match=_REJECT):
-        tilelang.compile(_matmul(16, 104, 32, 384, GemmWarpPolicy.FullRow), out_idx=[2])
+        _compile_matmul(16, 104, 32, 384, GemmWarpPolicy.FullRow)
 
 
 @tilelang.testing.requires_cuda
 def test_fullcol_uncovered_m_rejected():
-    """FullCol, N=8 falls back to n_warp=1, m_warp=20 does not cover M=336.
-
-    Pinned to the MMA search: on sm_90 this shape would route to the WGMMA
-    search instead (covered by test_wgmma_fullcol_uncovered_m_rejected)."""
+    """With 19 warps the MMA search cannot evenly cover 21 M tiles."""
     with pytest.raises(Exception, match=_REJECT):
-        tilelang.compile(_matmul(336, 8, 32, 640, GemmWarpPolicy.FullCol), out_idx=[2], pass_configs=_FORCE_MMA)
+        _compile_matmul(336, 8, 32, 608, GemmWarpPolicy.FullCol)
 
 
 # ---------------------------------------------------------------------------
@@ -115,14 +105,8 @@ def test_square_divisible_control_numeric():
 
 @tilelang.testing.requires_cuda
 def test_fullcol_fallback_covering_numeric():
-    """FullCol, N=104, 12 warps used to die on an internal ICHECK
-    (n_warp = 104 / 8 = 13 does not divide 12).  The fixed search falls back
-    to (m_warp=12, n_warp=1), which covers M=192 x N=104: must compute.
-
-    Pinned to the MMA path: N=104 (208 bytes/row of fp16) fits no canonical
-    GMMA swizzle atom, so the WGMMA route rejects this shape in the descriptor
-    layer on any warp partition, before and after the partition fix alike."""
-    _check(192, 104, 32, 384, GemmWarpPolicy.FullCol, pass_configs=_FORCE_MMA)
+    """11 warps require the MMA fallback to (11, 1) to cover 176 x 104."""
+    _check(176, 104, 32, 352, GemmWarpPolicy.FullCol)
 
 
 @tilelang.testing.requires_cuda
@@ -138,7 +122,7 @@ def test_square_no_partition_clear_error():
     """Square, 16x16 with 7 warps has no covering partition at all.  Used to
     die on an internal ICHECK; must now raise the clear front-end error."""
     with pytest.raises(Exception, match=_REJECT):
-        tilelang.compile(_matmul(16, 16, 32, 224, GemmWarpPolicy.Square), out_idx=[2])
+        _compile_matmul(16, 16, 32, 224, GemmWarpPolicy.Square)
 
 
 # ---------------------------------------------------------------------------
@@ -153,7 +137,7 @@ def test_wgmma_uncovered_n_rejected():
     """WGMMA Square, N=104, 12 warps picked (4, 3): 3 * (104 // 3) = 102 < 104
     and warp_col_tiles=34 tripped an AssertionError.  Must reject cleanly."""
     with pytest.raises(Exception, match=_REJECT):
-        tilelang.compile(_matmul(64, 104, 32, 384, GemmWarpPolicy.Square), out_idx=[2])
+        _compile_matmul(64, 104, 32, 384, GemmWarpPolicy.Square)
 
 
 @tilelang.testing.requires_cuda_compute_version_eq(9, 0)
@@ -161,14 +145,14 @@ def test_wgmma_uncovered_m_rejected():
     """WGMMA Square, M=336, 20 warps picked m_warp=20 (covers only 320 rows)
     and passed every emitter assert - the silent WGMMA face.  Must reject."""
     with pytest.raises(Exception, match=_REJECT):
-        tilelang.compile(_matmul(336, 16, 32, 640, GemmWarpPolicy.Square), out_idx=[2])
+        _compile_matmul(336, 16, 32, 640, GemmWarpPolicy.Square)
 
 
 @tilelang.testing.requires_cuda_compute_version_eq(9, 0)
 def test_wgmma_fullcol_uncovered_m_rejected():
     """WGMMA FullCol retry loop picked (20, 1) without covering M=336."""
     with pytest.raises(Exception, match=_REJECT):
-        tilelang.compile(_matmul(336, 16, 32, 640, GemmWarpPolicy.FullCol), out_idx=[2])
+        _compile_matmul(336, 16, 32, 640, GemmWarpPolicy.FullCol)
 
 
 @tilelang.testing.requires_cuda_compute_version_eq(9, 0)

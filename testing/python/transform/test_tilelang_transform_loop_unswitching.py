@@ -4,21 +4,12 @@ from tilelang import tvm as tvm
 import tilelang as tl
 import tilelang.language as T
 import tilelang.testing
-from tilelang.transform import PassConfigKey
 
 
 def _check(original, transformed):
     func = original
     mod = tvm.IRModule.from_expr(func.with_attr("global_symbol", "main"))
     mod = tl.transform.LoopUnswitching()(mod)
-    tvm.ir.assert_structural_equal(mod["main"], transformed.with_attr("global_symbol", "main"), map_free_vars=True)
-
-
-def _check_with_config(original, transformed, config):
-    func = original
-    mod = tvm.IRModule.from_expr(func.with_attr("global_symbol", "main"))
-    with tvm.transform.PassContext(config=config):
-        mod = tl.transform.LoopUnswitching()(mod)
     tvm.ir.assert_structural_equal(mod["main"], transformed.with_attr("global_symbol", "main"), map_free_vars=True)
 
 
@@ -595,101 +586,6 @@ def test_no_hoist_thread_idx_predicate():
                         B[i] = T.int32(1)
 
     _check(before, before)
-
-
-def test_hoist_with_else_when_enabled():
-    """Allow hoisting if-else when explicitly enabled."""
-
-    @T.prim_func
-    def before(
-        A: T.Tensor((128,), T.float32),
-        B: T.Tensor((128,), T.float32),
-        cond: T.Tensor((1,), T.int32),
-    ):
-        for i in range(128):
-            if cond[0] > 0:
-                B[i] = A[i]
-            else:
-                B[i] = A[i] * T.float32(2.0)
-
-    @T.prim_func
-    def expected(
-        A: T.Tensor((128,), T.float32),
-        B: T.Tensor((128,), T.float32),
-        cond: T.Tensor((1,), T.int32),
-    ):
-        if cond[0] > 0:
-            for i in range(128):
-                B[i] = A[i]
-        else:
-            for i in range(128):
-                B[i] = A[i] * T.float32(2.0)
-
-    _check_with_config(
-        before,
-        expected,
-        config={PassConfigKey.TL_LOOP_UNSWITCHING_ALLOW_NON_TRIVIAL_ELSE: True},
-    )
-
-
-def test_hoist_with_other_stmts_when_enabled():
-    """Allow hoisting when loop contains other side effects if enabled."""
-
-    @T.prim_func
-    def before(
-        A: T.Tensor((128,), T.float32),
-        B: T.Tensor((128,), T.float32),
-        C: T.Tensor((128,), T.float32),
-        cond: T.Tensor((1,), T.int32),
-    ):
-        for i in range(128):
-            C[i] = A[i]
-            if cond[0] > 0:
-                B[i] = A[i]
-
-    @T.prim_func
-    def expected(
-        A: T.Tensor((128,), T.float32),
-        B: T.Tensor((128,), T.float32),
-        C: T.Tensor((128,), T.float32),
-        cond: T.Tensor((1,), T.int32),
-    ):
-        if cond[0] > 0:
-            for i in range(128):
-                C[i] = A[i]
-                B[i] = A[i]
-        else:
-            for i in range(128):
-                C[i] = A[i]
-                T.evaluate(0)
-
-    _check_with_config(
-        before,
-        expected,
-        config={PassConfigKey.TL_LOOP_UNSWITCHING_ALLOW_NON_TRIVIAL_ELSE: True},
-    )
-
-
-def test_no_hoist_thread_idx_predicate_even_when_enabled():
-    """The aggressive option must not unswitch per-thread predicates."""
-
-    @T.prim_func
-    def before(A_ptr: T.handle, B_ptr: T.handle):
-        A = T.match_buffer(A_ptr, (256,), dtype=T.int32)
-        B = T.match_buffer(B_ptr, (256,), dtype=T.int32)
-
-        for _blockIdx in T.thread_binding(1, thread="blockIdx.x"):
-            for tx in T.thread_binding(256, thread="threadIdx.x"):
-                for i in T.unroll(0, 2):
-                    B[tx] = A[tx]
-                    if tx == 0:
-                        B[i] = T.int32(1)
-
-    _check_with_config(
-        before,
-        before,
-        config={PassConfigKey.TL_LOOP_UNSWITCHING_ALLOW_NON_TRIVIAL_ELSE: True},
-    )
 
 
 if __name__ == "__main__":

@@ -57,7 +57,6 @@ def run_asymmetric_pipeline(stages):
     kernel = tilelang.compile(
         asymmetric_stages,
         out_idx=[2],
-        pass_configs={tilelang.PassConfigKey.TL_DISABLE_WARP_SPECIALIZED: True},
     )
 
     profiler = kernel.get_profiler()

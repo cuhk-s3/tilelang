@@ -98,13 +98,13 @@ def run_blocksparse_copy(M, N, block_M, block_N, pass_configs=None):
     torch.testing.assert_close(c, ref_c, rtol=1e-2, atol=1e-2)
 
 
-@tilelang.testing.requires_cuda
+@tilelang.testing.requires_cuda_compute_version_ge(9, 0)
 def test_blocksparse_copy_tma():
     """Test blocksparse copy with TMA (Tensor Memory Accelerator)."""
-    run_blocksparse_copy(M=1024, N=1024, block_M=128, block_N=128, pass_configs={})
+    run_blocksparse_copy(M=1024, N=1024, block_M=128, block_N=128, pass_configs={tilelang.PassConfigKey.TL_PREFER_INSTRUCTION: "tma"})
 
 
-@tilelang.testing.requires_cuda
+@tilelang.testing.requires_cuda_compute_version_ge(8, 0)
 def test_blocksparse_copy_cp_async():
     """Test blocksparse copy with CP.ASYNC (without TMA)."""
     run_blocksparse_copy(
@@ -112,7 +112,7 @@ def test_blocksparse_copy_cp_async():
         N=1024,
         block_M=128,
         block_N=128,
-        pass_configs={tilelang.PassConfigKey.TL_DISABLE_WARP_SPECIALIZED: True},
+        pass_configs={tilelang.PassConfigKey.TL_PREFER_INSTRUCTION: "cp_async"},
     )
 
 

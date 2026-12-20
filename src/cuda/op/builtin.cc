@@ -20,31 +20,17 @@ TIR_DEFINE_TL_BUILTIN(clamp_symmetric)
                                Integer(CallEffectKind::kPure))
     .set_attr<TVectorizable>("TVectorizable", true);
 
-TVM_REGISTER_PASS_CONFIG_OPTION(kDisableWarpSpecialized, Bool);
-TVM_REGISTER_PASS_CONFIG_OPTION(kEnableAutoWarpSpecialization, ffi::String);
 TVM_REGISTER_PASS_CONFIG_OPTION(kDisableTMALower, Bool);
 TVM_REGISTER_PASS_CONFIG_OPTION(kPtxasRegisterUsageLevel, Integer);
-TVM_REGISTER_PASS_CONFIG_OPTION(kPtxasAllowExpensiveOptimizations, Bool);
 TVM_REGISTER_PASS_CONFIG_OPTION(kPtxasDefLoadCache, ffi::String);
 TVM_REGISTER_PASS_CONFIG_OPTION(kPtxasDefStoreCache, ffi::String);
 TVM_REGISTER_PASS_CONFIG_OPTION(kPtxasForceLoadCache, ffi::String);
 TVM_REGISTER_PASS_CONFIG_OPTION(kPtxasForceStoreCache, ffi::String);
 TVM_REGISTER_PASS_CONFIG_OPTION(kPtxasOptLevel, Integer);
 TVM_REGISTER_PASS_CONFIG_OPTION(kPtxasMaxRRegCount, Integer);
-TVM_REGISTER_PASS_CONFIG_OPTION(kPtxasRegAllocOptLevel, Integer);
 TVM_REGISTER_PASS_CONFIG_OPTION(kPtxasMinNCtaPerSM, Integer);
-TVM_REGISTER_PASS_CONFIG_OPTION(kPtxasFmad, Bool);
-TVM_REGISTER_PASS_CONFIG_OPTION(kPtxasDisableOptimizerConstants, Bool);
 TVM_REGISTER_PASS_CONFIG_OPTION(kPtxasOptimizeFloatAtomics, Bool);
-TVM_REGISTER_PASS_CONFIG_OPTION(kPtxasDontMergeBasicBlocks, Bool);
-TVM_REGISTER_PASS_CONFIG_OPTION(kPtxasReturnAtEnd, Bool);
-TVM_REGISTER_PASS_CONFIG_OPTION(kPtxasFastCompile, ffi::String);
-TVM_REGISTER_PASS_CONFIG_OPTION(kDisableVectorize256, Bool);
-TVM_REGISTER_PASS_CONFIG_OPTION(kEnableFP32x2Reduction, Bool);
-TVM_REGISTER_PASS_CONFIG_OPTION(kDisableWGMMA, Bool);
-TVM_REGISTER_PASS_CONFIG_OPTION(kDisableShuffleElect, Bool);
 TVM_REGISTER_PASS_CONFIG_OPTION(kEnableLowerLDGSTG, Bool);
-TVM_REGISTER_PASS_CONFIG_OPTION(kEnableLowerLDGSTGPredicated, Bool);
 
 TVM_REGISTER_PASS_CONFIG_OPTION(kScheduleNumStages, Integer);
 TVM_REGISTER_PASS_CONFIG_OPTION(kScheduleCoalescedWidth, Integer);
@@ -54,7 +40,6 @@ TVM_REGISTER_PASS_CONFIG_OPTION(kSchedulePipelineStage, ffi::Array<Integer>);
 TVM_REGISTER_PASS_CONFIG_OPTION(kSchedulePipelineOrder, ffi::Array<Integer>);
 TVM_REGISTER_PASS_CONFIG_OPTION(kScheduleTileGrouping, Integer);
 TVM_REGISTER_PASS_CONFIG_OPTION(kScheduleSynchronization, ffi::String);
-TVM_REGISTER_PASS_CONFIG_OPTION(kScheduleBufferReuse, ffi::String);
 
 DataType CuTensorMapType() { return DataType::UInt(8, 128); }
 

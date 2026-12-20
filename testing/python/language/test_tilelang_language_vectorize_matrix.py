@@ -1,5 +1,4 @@
-"""Compile matrix over dtype x op x vector width for vectorized global
-memory patterns.
+"""Compile vectorized global memory patterns for each dtype, operation and width.
 
 Every cell used to be an independent hand-written case in the codegen
 (make_<type> constructors, operator= from ulonglong4, pack helpers), so a
@@ -8,9 +7,8 @@ fp4 x 64 lanes, int4 x 64 lanes, and fp16 x 16 lanes all broke when 256-bit
 vectorization was enabled on sm_100+. This matrix compiles every
 combination so the next gap fails in CI instead of on a user's machine.
 
-On targets without 256-bit vectorization (< sm_100) the "256" width params
-compile at 128 bits, which keeps the test portable and still covers the
-128-bit half of the matrix.
+Each thread has one vector of work. Targets without 256-bit support
+split wider accesses into smaller vectors.
 """
 
 import pytest
@@ -43,17 +41,19 @@ MATRIX_DTYPES = [
 MATRIX_OPS = ["copy", "pred_copy", "fill_one"]
 
 
-def _matrix_kernel(dtype, op, disable_256):
-    @tilelang.jit(pass_configs={tilelang.PassConfigKey.TL_DISABLE_VECTORIZE_256: disable_256})
+def _matrix_kernel(dtype, op, width):
+    lanes = width // T.dtype(dtype).bits
+
+    @tilelang.jit
     def factory():
         @T.prim_func
         def kern(
-            src: T.Tensor((128, 128), dtype),
+            src: T.Tensor((256, lanes), dtype),
             predicate: T.Tensor((1,), T.int32),
-            dst: T.Tensor((128, 128), dtype),
+            dst: T.Tensor((256, lanes), dtype),
         ):
             with T.Kernel(1, threads=256):
-                for row, col in T.Parallel(128, 128):
+                for row, col in T.Parallel(256, lanes):
                     if op == "copy":
                         dst[row, col] = src[row, col]
                     elif op == "pred_copy":
@@ -69,9 +69,9 @@ def _matrix_kernel(dtype, op, disable_256):
 @tilelang.testing.requires_cuda
 @pytest.mark.parametrize("dtype", MATRIX_DTYPES)
 @pytest.mark.parametrize("op", MATRIX_OPS)
-@pytest.mark.parametrize("width", ["128", "256"])
+@pytest.mark.parametrize("width", [128, 256])
 def test_vectorize_matrix_compiles(dtype, op, width):
-    _matrix_kernel(dtype, op, disable_256=(width == "128"))
+    _matrix_kernel(dtype, op, width)
 
 
 def _pred_copy_kernel(dtype):

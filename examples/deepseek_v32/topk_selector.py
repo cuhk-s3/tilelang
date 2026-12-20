@@ -2,9 +2,6 @@ import torch
 import tilelang
 import tilelang.language as T
 
-pass_configs = {
-    tilelang.PassConfigKey.TL_DISABLE_THREAD_STORAGE_SYNC: True,
-}
 _RADIX = 1 << 8
 
 
@@ -25,7 +22,7 @@ def convert_to_uint32(x):
     return bits_uint
 
 
-@tilelang.jit(pass_configs=pass_configs)
+@tilelang.jit
 def tl_topk_impl(input, index, starts, ends, workspace, threads=1024, in_dtype=T.float32, out_dtype=T.int32):
     topk = T.const("topk")
     batch = T.dynamic("batch")

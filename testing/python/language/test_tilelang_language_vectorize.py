@@ -6,7 +6,7 @@ from tilelang.cuda.intrinsics import make_mma_swizzle_layout
 import pytest
 
 
-@tilelang.jit(pass_configs={tilelang.PassConfigKey.TL_DISABLE_VECTORIZE_256: True})
+@tilelang.jit
 def vectorize_test(N, M, stride_A, stride_B):
     @T.prim_func
     def main(
@@ -41,10 +41,13 @@ def run_vectorize(N, M, stride_A, stride_B):
     code = jit_kernel.get_kernel_source()
 
     vectorize_size = 1
-    while vectorize_size <= 2 and stride_A % (vectorize_size * 2) == 0 and stride_B % (vectorize_size * 2) == 0:
+    max_lanes = 8 if torch.cuda.get_device_capability()[0] >= 10 else 4
+    while vectorize_size < max_lanes and stride_A % (vectorize_size * 2) == 0 and stride_B % (vectorize_size * 2) == 0:
         vectorize_size *= 2
 
-    if vectorize_size == 4:
+    if vectorize_size == 8:
+        assert "ulonglong4" in code
+    elif vectorize_size == 4:
         assert "float4" in code
     elif vectorize_size == 2:
         assert "float2" in code
@@ -59,7 +62,7 @@ def test_vectorize():
     run_vectorize(N, M, N + 8, N + 16)
 
 
-@tilelang.jit(pass_configs={tilelang.PassConfigKey.TL_DISABLE_VECTORIZE_256: True})
+@tilelang.jit
 def vectorize_test_invariant_index(N, M, K):
     @T.prim_func
     def main(

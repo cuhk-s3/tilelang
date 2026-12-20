@@ -8,7 +8,6 @@ from tilelang.backend.pass_pipeline.pipeline_utils import (
     LayoutVisual,
     allow_vectorize,
     should_enable_race_check,
-    should_force_let_inline,
 )
 
 
@@ -25,8 +24,6 @@ def CPUPassPipelineBody(mod: IRModule, target: Target) -> IRModule:
     cpu_parallel = _should_enable_cpu_parallel(pass_ctx)
     mod = tilelang.transform.MaterializeKernelLaunch(lower_thread_binding=False, unsupported_annotations=["cluster_dims"])(mod)
 
-    if should_force_let_inline():
-        mod = tilelang.transform.LetInline()(mod)
     mod = tilelang.transform.AddWrapperForSingleBufStore()(mod)
     mod = tilelang.transform.LegalizeNegativeIndex()(mod)
     if should_enable_race_check():

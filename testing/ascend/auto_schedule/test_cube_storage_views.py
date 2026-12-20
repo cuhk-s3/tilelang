@@ -92,7 +92,7 @@ def test_storage_views_keep_layouts_and_share_one_version_clock(alias_kind, tran
             ):
                 snapshots[info.name] = mod
 
-    with tvm.target.Target("ascend"), tvm.transform.PassContext(config={"tl.disable_shared_memory_reuse": True}, instruments=[Capture()]):
+    with tvm.target.Target("ascend"), tvm.transform.PassContext(config={"tl.buffer_reuse": "off"}, instruments=[Capture()]):
         tilelang.lower(_retimed_layout_views(3, 2, alias_kind, transpose_pv, annotation), target="ascend", enable_device_compile=False)
 
     def l0b_layouts(mod):

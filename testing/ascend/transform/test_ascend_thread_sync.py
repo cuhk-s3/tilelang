@@ -227,17 +227,6 @@ def test_ascend_thread_sync_handles_captured_access_ptrs(storage_scope):
     assert len(_syncs(after.body)) == 1
 
 
-@pytest.mark.parametrize("storage_scope", ["shared", "shared.dyn"])
-def test_ascend_thread_sync_respects_disable_config(storage_scope):
-    shared, output = _buffers(storage_scope)
-    before = _module(_vf(_read_after_write(shared, output)), [shared, output])
-
-    with tvm.transform.PassContext(config={"tl.disable_thread_storage_sync": True}):
-        after = ascend_transform.AscendThreadSync(storage_scope)(before)
-
-    tvm.ir.assert_structural_equal(after, before)
-
-
 @pytest.mark.parametrize("storage_scope", ["global", "shared.dyn"])
 def test_ascend_thread_sync_leaves_other_scopes_unchanged(storage_scope):
     shared, output = _buffers("shared")

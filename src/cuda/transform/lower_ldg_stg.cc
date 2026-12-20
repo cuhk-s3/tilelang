@@ -13,11 +13,8 @@
  * 4. Supports predicated stores (if_then_else with empty then case)
  * 5. Only enabled for CUDA targets
  *
- * Pass configurations:
- * - tl.enable_lower_ldgstg: Enable non-predicated ldg/stg lowering (default:
- * OFF)
- * - tl.enable_lower_ldgstg_predicated: Enable predicated ldg/stg lowering
- * (default: OFF)
+ * Eligible predicated accesses are lowered automatically. The
+ * tl.enable_lower_ldgstg option also enables non-predicated accesses.
  */
 
 #include "support/check.h"
@@ -42,10 +39,8 @@ using namespace ffi;
 
 class LowerLDGSTGRewriter : public StmtExprMutator {
 public:
-  explicit LowerLDGSTGRewriter(bool enable_non_predicated,
-                               bool enable_predicated)
-      : enable_non_predicated_(enable_non_predicated),
-        enable_predicated_(enable_predicated) {}
+  explicit LowerLDGSTGRewriter(bool enable_non_predicated)
+      : enable_non_predicated_(enable_non_predicated) {}
 
   Stmt VisitStmt_(const BufferStoreNode *store) final {
     // Skip if non-predicated lowering is disabled
@@ -97,11 +92,6 @@ public:
   }
 
   Stmt VisitStmt_(const IfThenElseNode *if_stmt) final {
-    // Skip if predicated lowering is disabled
-    if (!enable_predicated_) {
-      return StmtExprMutator::VisitStmt_(if_stmt);
-    }
-
     // Check for predicated store pattern:
     // if (pred) { } else { BufferStore(...) }
     // This represents a store that only happens when pred is false
@@ -232,11 +222,6 @@ public:
   }
 
   PrimExpr VisitExpr_(const CallNode *call) final {
-    // Skip if predicated lowering is disabled
-    if (!enable_predicated_) {
-      return StmtExprMutator::VisitExpr_(call);
-    }
-
     // Check for if_then_else pattern for predicated loads
     if (call->op.same_as(builtin::if_then_else()) && call->args.size() == 3) {
       PrimExpr condition = call->args[0];
@@ -307,7 +292,6 @@ public:
 
 private:
   bool enable_non_predicated_{false};
-  bool enable_predicated_{true};
   ffi::Optional<PrimExpr>
       current_predicate_; // Track predicate context for nested loads
 
@@ -513,22 +497,10 @@ tvm::transform::Pass LowerLDGSTG() {
       return f;
     }
 
-    // Read pass configurations
-    // Non-predicated ldg/stg: default OFF
     bool enable_non_predicated =
         ctx->GetConfig<Bool>(kEnableLowerLDGSTG, Bool(false)).value();
-    // Predicated ldg/stg: default OFF
-    bool enable_predicated =
-        ctx->GetConfig<Bool>(kEnableLowerLDGSTGPredicated, Bool(false)).value();
-
-    // If both are disabled, skip the pass entirely
-    if (!enable_non_predicated && !enable_predicated) {
-      return f;
-    }
-
     auto *n = f.CopyOnWrite();
-    n->body =
-        LowerLDGSTGRewriter(enable_non_predicated, enable_predicated)(n->body);
+    n->body = LowerLDGSTGRewriter(enable_non_predicated)(n->body);
     return f;
   };
   return CreatePrimFuncPass(pass_func, 0, "tl.LowerLDGSTG", {});

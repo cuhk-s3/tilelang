@@ -106,7 +106,6 @@ def _lower_fully_replicated_readback(use_copy: bool) -> str:
     target = Target("cuda")
     pass_configs = {
         tilelang.PassConfigKey.TL_DISABLE_TMA_LOWER.value: True,
-        tilelang.PassConfigKey.TL_DISABLE_WARP_SPECIALIZED.value: True,
         tilelang.PassConfigKey.TL_DISABLE_DATA_RACE_CHECK.value: True,
     }
     with tvm.transform.PassContext(config=pass_configs), target:

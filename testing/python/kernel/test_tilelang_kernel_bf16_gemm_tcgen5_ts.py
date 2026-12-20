@@ -11,8 +11,6 @@ import tilelang.language as T
 
 tilelang.testing.set_random_seed(0)
 
-PASS_CFG = {tilelang.PassConfigKey.TL_DISABLE_WARP_SPECIALIZED: True}
-
 
 def matmul_ss(M, N, K, bM, bN, bK, in_dtype, out_dtype, accum_dtype, threads):
     """SS GEMM baseline: verifies tcgen05.ld + cast pipeline works."""
@@ -142,7 +140,7 @@ def _cpu_ref_chained(a, b1, b2):
 def assert_ss_gemm(M, N, K, bM, bN, bK, threads=128):
     """Compile and run an SS GEMM, asserting correctness against a CPU reference."""
     func = matmul_ss(M, N, K, bM, bN, bK, T.bfloat16, T.bfloat16, T.float32, threads)
-    kernel = tilelang.compile(func, out_idx=-1, target="cuda", pass_configs=PASS_CFG)
+    kernel = tilelang.compile(func, out_idx=-1, target="cuda")
 
     a = torch.randn(M, K, device="cuda", dtype=torch.bfloat16)
     b = torch.randn(N, K, device="cuda", dtype=torch.bfloat16)
@@ -156,7 +154,7 @@ def assert_chained_gemm(M, N1, N2, K, bM, bN1, bN2, bK, threads=128):
     """Compile and run a chained GEMM (SS + TS), verifying tcgen05.st and mma_ts presence."""
     assert bN1 == N1, f"bN1 must equal N1 (full row tile) for chained GEMM, got bN1={bN1}, N1={N1}"
     func = chained_gemm(M, N1, N2, K, bM, bN1, bN2, bK, T.bfloat16, T.bfloat16, T.float32, threads)
-    kernel = tilelang.compile(func, out_idx=-1, target="cuda", pass_configs=PASS_CFG)
+    kernel = tilelang.compile(func, out_idx=-1, target="cuda")
 
     src = kernel.get_kernel_source()
     assert src is not None
