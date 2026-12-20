@@ -1,3 +1,5 @@
+import pytest
+
 from tilelang import tvm
 
 from tilelang.cuda.compile_options.kernel import KERNEL_OPTIONS, KERNEL_VALUES
@@ -29,6 +31,17 @@ def test_explicit_kernel_pass_config_overrides_managed_default(monkeypatch):
     assert normalized[key] is False
 
 
+def test_layout_selection_uses_compiler_defaults(monkeypatch):
+    monkeypatch.delenv("TILELANG_LAYOUT_COST_MODEL", raising=False)
+    config = normalize_pass_configs(None)
+    assert not any(key.startswith("tl.layout_") for key in config)
+
+    monkeypatch.setenv("TILELANG_LAYOUT_COST_MODEL", "io-aware")
+    assert normalize_pass_configs(None)["tl.layout_cost_model"] == "io-aware"
+    explicit = {"tl.layout_cost_model": "register-count"}
+    assert normalize_pass_configs(explicit)["tl.layout_cost_model"] == "register-count"
+
+
 def test_schedule_defaults_reach_pass_context(monkeypatch):
     monkeypatch.setitem(SCHEDULE_VALUES, "num_stages", 3)
     normalized = normalize_pass_configs(None)
@@ -51,6 +64,47 @@ def test_explicit_schedule_config_overrides_default(monkeypatch):
     normalized = normalize_pass_configs({"tl.num_stages": None})
     assert "tl.num_stages" not in normalized
     assert normalize_pass_configs(normalized) == normalized
+
+
+def test_schedule_choices_round_trip_through_pass_context(monkeypatch):
+    defaults = {
+        "pipeline_stage": (0, 0, 1),
+        "pipeline_order": [1, 0, 2],
+        "tile_grouping": 8,
+        "synchronization": "conservative",
+        "buffer_reuse": "off",
+    }
+    for key, value in defaults.items():
+        monkeypatch.setitem(SCHEDULE_VALUES, key, value)
+    normalized = normalize_pass_configs({"tl.buffer_reuse": "standard"})
+    with tvm.transform.PassContext(config=normalized) as ctx:
+        options = get_schedule_options(ctx.config)
+        assert options == get_schedule_options(normalized)
+        assert options["tl.pipeline_stage"] == [0, 0, 1]
+        assert options["tl.pipeline_order"] == [1, 0, 2]
+        assert options["tl.tile_grouping"] == 8
+        assert options["tl.synchronization"] == "conservative"
+        assert options["tl.buffer_reuse"] == "standard"
+
+
+@pytest.mark.parametrize(
+    "config",
+    [
+        {"tl.pipeline_stage": []},
+        {"tl.pipeline_stage": [0, -1]},
+        {"tl.pipeline_stage": [True]},
+        {"tl.pipeline_order": [1, 1]},
+        {"tl.pipeline_order": [0, 2]},
+        {"tl.pipeline_order": [0], "tl.pipeline_stage": [0, 1]},
+        {"tl.tile_grouping": 0},
+        {"tl.tile_grouping": True},
+        {"tl.synchronization": "unknown"},
+        {"tl.buffer_reuse": "unknown"},
+    ],
+)
+def test_invalid_schedule_choices(config):
+    with pytest.raises(ValueError, match="tl[.]"):
+        normalize_pass_configs(config)
 
 
 def test_schedule_defaults_change_tuning_cache_identity(monkeypatch):

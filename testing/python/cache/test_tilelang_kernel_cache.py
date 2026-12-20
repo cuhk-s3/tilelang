@@ -198,7 +198,6 @@ def test_schedule_defaults_invalidate_kernel_cache(clean_cache_env, monkeypatch,
     counter = PostProcCounter()
     counter.register_callback(backend)
     monkeypatch.setitem(SCHEDULE_VALUES, "prefer_instruction", instruction)
-    monkeypatch.setitem(SCHEDULE_VALUES, "disable_tma", True)
 
     @T.prim_func
     def kernel(A: T.Tensor((4, 128), T.float32), B: T.Tensor((4, 128), T.float32)):
@@ -206,7 +205,7 @@ def test_schedule_defaults_invalidate_kernel_cache(clean_cache_env, monkeypatch,
             S = T.alloc_shared((128,), T.float32)
             F = T.alloc_fragment((128,), T.float32)
             for k in T.Pipelined(4):
-                T.copy(A[k, 0], S)
+                T.copy(A[k, 0], S, disable_tma=True)
                 T.copy(S, F)
                 for i in T.Parallel(128):
                     F[i] += 1

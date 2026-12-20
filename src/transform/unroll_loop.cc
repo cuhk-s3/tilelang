@@ -14,6 +14,7 @@
 #include <unordered_set>
 
 #include "../op/builtin.h"
+#include "common/attr.h"
 #include "runtime/thread_storage_scope.h"
 #include "tir/transforms/ir_utils.h"
 
@@ -193,6 +194,12 @@ public:
     // Post order so we can collect more information
     Stmt stmt = StmtExprMutator::VisitStmt_(op);
     op = stmt.as<ForNode>();
+    // The CUDA pipeline also runs this pass before PipelinePlanning. Keep
+    // the scheduled loop intact until the injector consumes its annotations.
+    if (HasExplicitPipelineSchedule(op)) {
+      ++normal_loop_depth_;
+      return stmt;
+    }
     int value = GetTripCount(op);
 
     // Whether to explicitly unroll.

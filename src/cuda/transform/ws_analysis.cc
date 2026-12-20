@@ -16,6 +16,7 @@
 #include "op/gemm_sp.h"
 #include "op/operator.h"
 #include "op/utils.h"
+#include "transform/common/attr.h"
 
 namespace tvm {
 namespace tl {
@@ -149,15 +150,25 @@ private:
   std::unordered_map<Var, PrimExpr, ObjectPtrHash, ObjectPtrEqual> var_remap_;
 };
 
-class ManualWSDetector : public StmtExprVisitor {
+class ExplicitScheduleDetector : public StmtExprVisitor {
 public:
-  static bool HasManualWS(const Stmt &stmt) {
-    ManualWSDetector d;
+  static bool Detect(const Stmt &stmt) {
+    ExplicitScheduleDetector d;
     d(stmt);
     return d.found_;
   }
 
 private:
+  void VisitStmt_(const ForNode *op) final {
+    // Splitting into warp roles changes the statement indices before
+    // PipelinePlanning can apply the requested stage and order.
+    if (HasExplicitPipelineSchedule(op)) {
+      found_ = true;
+      return;
+    }
+    StmtExprVisitor::VisitStmt_(op);
+  }
+
   void VisitStmt_(const AttrStmtNode *op) final {
     // Detect both the T.ws() language-level attr ("warp_specialize") and
     // the compiler-level attr (kWarpSpecializationScope).
@@ -306,8 +317,8 @@ bool IsProducer(TileStmtKind kind) {
          kind == TileStmtKind::kSimtProducer;
 }
 
-bool HasManualWarpSpecialization(const Stmt &stmt) {
-  return ManualWSDetector::HasManualWS(stmt);
+bool HasExplicitSchedule(const Stmt &stmt) {
+  return ExplicitScheduleDetector::Detect(stmt);
 }
 
 Stmt RemapBuffers(Stmt stmt, const BufferRemap &remap) {

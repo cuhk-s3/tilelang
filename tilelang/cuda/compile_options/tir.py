@@ -9,18 +9,18 @@ from typing import Any
 # option unspecified. Per-kernel pass configs override individual values.
 TIR_VALUES: dict[str, int | bool | None] = {
     # tl.UnrollLoop
-    "auto_max_step": 0,
-    "auto_max_depth": 64,
-    "auto_max_extent": 30,
+    "auto_max_step": 512,
+    "auto_max_depth": 1,
+    "auto_max_extent": 4,
     "explicit_unroll": True,
-    "unroll_local_access": True,
+    "unroll_local_access": False,
     # tl.Simplify
-    "transitively_prove_inequalities": True,
+    "transitively_prove_inequalities": False,
     "convert_boolean_to_and_of_ors": True,
-    "apply_constraints_to_boolean_branches": True,
+    "apply_constraints_to_boolean_branches": False,
     "propagate_knowns_to_prove_conditional": False,
     "propagate_knowns_to_simplify_expressions": False,
-    "enable_simplify_let_inline": False,
+    "enable_simplify_let_inline": True,
     # Inlining
     "force_let_inline": False,
     "if_stmt_binding_inline_replayable_binds": False,

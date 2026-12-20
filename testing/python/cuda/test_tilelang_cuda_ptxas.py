@@ -7,6 +7,11 @@ from tilelang import PassConfigKey as Key
 from tilelang.cuda.compile_options import get_cuda_compile_flags, ptxas
 
 
+def test_fast_math_does_not_request_ptxas_overrides():
+    flags = get_cuda_compile_flags({Key.TL_ENABLE_FAST_MATH: True}, cuda_version=(13, 0))
+    assert flags == ["--use_fast_math"]
+
+
 @tilelang.testing.requires_cuda(support_required="compile-only")
 def test_ptxas_pass_context_overrides():
     config = {

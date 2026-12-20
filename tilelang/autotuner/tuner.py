@@ -1309,6 +1309,8 @@ class AutoTuneImpl(Generic[_P, _T]):
         return autotuner
 
     def __call__(self, *args: _P.args, **kwargs: _P.kwargs) -> JITKernel | _T:
+        from tilelang.cuda.compile_options.schedule import schedule_cache_token
+
         return_kernel = kwargs.pop("__return_kernel", False)
 
         mode = self.jit_impl.initialize_jit_mode(*args, **kwargs)
@@ -1326,7 +1328,8 @@ class AutoTuneImpl(Generic[_P, _T]):
         else:
             norm_args = _normalize_value(args, sort_dict_items=True)
             norm_kwargs = _normalize_value(kwargs, sort_dict_items=True)
-        key = (norm_args, norm_kwargs)
+        kernel_parameters = (norm_args, norm_kwargs)
+        key = (kernel_parameters, schedule_cache_token(self.jit_impl.pass_configs))
         if key not in self._tuner_cache:
 
             def jit_elaborate(**config_arg):
@@ -1337,7 +1340,7 @@ class AutoTuneImpl(Generic[_P, _T]):
 
             autotuner.jit_compile = self._make_jit_compile_func(mode, args, kwargs)
             autotuner.jit_elaborate = jit_elaborate
-            autotuner.set_kernel_parameters(key, self.jit_impl.signature.parameters)
+            autotuner.set_kernel_parameters(kernel_parameters, self.jit_impl.signature.parameters)
 
             artifact = autotuner.run()
             self._tuner_cache[key] = artifact.kernel, artifact.config

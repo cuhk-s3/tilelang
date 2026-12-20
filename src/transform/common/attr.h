@@ -32,6 +32,10 @@ namespace attr {
 // Retain T.Pipelined identity even when its initial pipeline depth is zero.
 constexpr const char *kPipelined = "tl.pipelined";
 
+// Consumed after pipeline planning has identified the executable statements.
+constexpr const char *kPipelineStageOverride = "tl_pipeline_stage_override";
+constexpr const char *kPipelineOrderOverride = "tl_pipeline_order_override";
+
 // Attributes to mark CUDA sync calls
 constexpr const char *kHasTriggerLaunch = "has_cuda_pdl_trigger";
 constexpr const char *kHasGridSync = "has_cuda_pdl_sync";
@@ -65,6 +69,16 @@ inline bool IsCodeBlockKey(const std::string &attr_key) {
 }
 
 } // namespace attr
+
+inline bool HasExplicitPipelineSchedule(const tirx::ForNode *loop) {
+  const auto &annotations = loop->annotations;
+  return annotations.count(attr::kPipelineStageOverride) ||
+         annotations.count(attr::kPipelineOrderOverride) ||
+         annotations.count("tl_pipeline_order") ||
+         annotations.count("tl_pipeline_stage") ||
+         annotations.count("software_pipeline_order") ||
+         annotations.count("software_pipeline_stage");
+}
 
 } // namespace tl
 } // namespace tvm

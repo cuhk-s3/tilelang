@@ -96,21 +96,6 @@ Stmt RewriteWarpSpecializationBody(const Stmt &stmt, F &&rewrite_if,
 
 } // namespace
 
-class SetMaxNRegRemover : public StmtExprMutator {
-private:
-  Stmt VisitStmt_(const EvaluateNode *op) final {
-    if (const auto *call = op->value.as<CallNode>()) {
-      if (call->op.same_as(set_max_nreg()) ||
-          call->op.same_as(annotate_producer_reg_dealloc()) ||
-          call->op.same_as(annotate_consumer_reg_alloc()) ||
-          call->op.same_as(no_set_max_nreg())) {
-        return Evaluate(0);
-      }
-    }
-    return StmtExprMutator::VisitStmt_(op);
-  }
-};
-
 class SetMaxNRegCollector : public StmtExprVisitor {
 public:
   struct Result {
@@ -389,10 +374,6 @@ using namespace tirx::transform;
 tvm::transform::Pass AnnotateWarpGroupRegAlloc() {
   auto pass_func = [](PrimFunc f, const IRModule &m,
                       const PassContext &ctx) -> PrimFunc {
-    if (ctx->GetConfig<Bool>(kDisableWarpGroupRegAlloc, Bool(false)).value()) {
-      f.CopyOnWrite()->body = SetMaxNRegRemover()(f->body);
-      return f;
-    }
     return SetMaxNRegInjector::Inject(std::move(f));
   };
   return CreatePrimFuncPass(pass_func, 0, "tl.AnnotateWarpGroupRegAlloc", {});

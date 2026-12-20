@@ -25,6 +25,7 @@
 #include "arith/ir_mutator_with_analyzer.h"
 #include "common/attr.h"
 #include "cuda/op/builtin.h"
+#include "cuda/target_utils.h"
 #include "runtime/thread_storage_scope.h"
 #include "support/check.h"
 #include "tir/transforms/ir_utils.h"
@@ -757,9 +758,10 @@ private:
 };
 
 struct TileLangThreadSyncPlanner : public ConstrVisitor {
-  explicit TileLangThreadSyncPlanner(StorageScope sync_scope,
-                                     int warp_size = 32)
-      : sync_scope_(std::move(sync_scope)), warp_size_(warp_size) {
+  explicit TileLangThreadSyncPlanner(StorageScope sync_scope, int warp_size,
+                                     bool conservative)
+      : sync_scope_(std::move(sync_scope)), warp_size_(warp_size),
+        conservative_(conservative) {
     scope_.push_back(std::vector<StmtEntry>());
   }
 
@@ -1644,7 +1646,7 @@ struct TileLangThreadSyncPlanner : public ConstrVisitor {
           }
         }
         if (need_loop_sync) {
-          if (!has_read_in_scope) {
+          if (!has_read_in_scope && !(conservative_ && HasUniformTrips(loop))) {
             // Mark the loop itself to receive a sync before it, instead of
             // inserting inside the loop body. This ensures a single sync is
             // emitted outside the loop and avoids per-iteration overhead.
@@ -1742,6 +1744,31 @@ private:
   StorageScope sync_scope_;
   // warp size from target
   int warp_size_;
+  bool conservative_;
+
+  // Moving a barrier into a write-only loop requires all participating
+  // threads to reach it the same number of times.
+  static bool HasUniformTrips(const ForNode *loop) {
+    if ((loop->kind != ForKind::kSerial && loop->kind != ForKind::kUnrolled) ||
+        !as_const_int(loop->min) || !as_const_int(loop->extent) ||
+        (loop->step.defined() && !as_const_int(loop->step.value()))) {
+      return false;
+    }
+    bool has_control_flow = false;
+    PostOrderVisit(loop->body, [&](const ObjectRef &node) {
+      if (node.as<IfThenElseNode>() || node.as<WhileNode>() ||
+          node.as<ForNode>() || node.as<SBlockRealizeNode>()) {
+        has_control_flow = true;
+      }
+      if (const auto *call = node.as<CallNode>()) {
+        has_control_flow |= call->op.same_as(builtin::continue_loop()) ||
+                            call->op.same_as(builtin::break_loop()) ||
+                            call->op.same_as(tl::loop_break()) ||
+                            call->op.same_as(builtin::ret());
+      }
+    });
+    return !has_control_flow;
+  }
 
   void insert_syncs(const Object *obj) {
     if (syncs_inserted_.count(obj))
@@ -2207,8 +2234,48 @@ private:
   }
 };
 
+// Run after partial-sync rewriting. Named barriers, async waits and fences
+// must retain their individual phases even when adjacent.
+class SharedSyncDeduplicator : public StmtMutator {
+private:
+  static String FullSyncScope(const Stmt &stmt) {
+    const auto *eval = stmt.as<EvaluateNode>();
+    const auto *call = eval ? eval->value.as<CallNode>() : nullptr;
+    if (call && call->op.same_as(builtin::tvm_storage_sync()) &&
+        call->args.size() == 1) {
+      const auto *scope = call->args[0].as<StringImmNode>();
+      if (scope && (scope->value == "shared" || scope->value == "shared.dyn")) {
+        return scope->value;
+      }
+    }
+    return "";
+  }
+
+  Stmt VisitStmt_(const SeqStmtNode *op) final {
+    Stmt body = StmtMutator::VisitStmt_(op);
+    const auto *seq = body.as<SeqStmtNode>();
+    if (!seq) {
+      return body;
+    }
+    Array<Stmt> kept;
+    String previous;
+    for (const Stmt &stmt : seq->seq) {
+      String scope = FullSyncScope(stmt);
+      if (scope.empty() || scope != previous) {
+        kept.push_back(stmt);
+      }
+      previous = scope;
+    }
+    if (kept.size() == seq->size()) {
+      return body;
+    }
+    return kept.size() == 1 ? kept[0] : SeqStmt(kept, seq->span);
+  }
+};
+
 PrimFunc TileLangThreadSync(PrimFunc func,
-                            const std::vector<StorageScope> &sync_scopes) {
+                            const std::vector<StorageScope> &sync_scopes,
+                            const String &policy) {
   if (sync_scopes.empty()) {
     return func;
   }
@@ -2225,7 +2292,8 @@ PrimFunc TileLangThreadSync(PrimFunc func,
     if (sync_scope.rank == StorageRank::kShared && sync_scope.tag.empty()) {
       stmt = ThreadSyncAfterWaitGroupInserter(sync_scope)(stmt);
     }
-    TileLangThreadSyncPlanner planner(sync_scope, warp_size);
+    TileLangThreadSyncPlanner planner(sync_scope, warp_size,
+                                      policy == "conservative");
     for (const auto &[_, buffer] : func->buffer_map) {
       planner.SetBufferDataToBuffer(buffer->data, buffer);
     }
@@ -2236,8 +2304,11 @@ PrimFunc TileLangThreadSync(PrimFunc func,
   // Assign partial-sync ids only after all scopes have been planned. The same
   // thread group can then reuse an id across scopes, while disjoint groups and
   // explicitly numbered barriers remain isolated.
-  func.CopyOnWrite()->body =
-      ThreadPartialSyncRewriter::Rewrite(std::move(stmt), warp_size);
+  stmt = ThreadPartialSyncRewriter::Rewrite(std::move(stmt), warp_size);
+  if (policy == "deduplicate") {
+    stmt = SharedSyncDeduplicator()(std::move(stmt));
+  }
+  func.CopyOnWrite()->body = std::move(stmt);
   return func;
 }
 
@@ -2269,7 +2340,18 @@ ThreadSync(const ffi::Variant<String, Array<String>> &storage_scope) {
     if (disable_syncthreads) {
       return f;
     }
-    return tl::TileLangThreadSync(std::move(f), sync_scopes);
+    String policy = "auto";
+    if (auto configured = ctx->GetConfig<String>(kScheduleSynchronization)) {
+      auto target = f->GetAttr<Target>(tvm::attr::kTarget);
+      if (target.defined() && TargetIsCuda(target.value())) {
+        policy = configured.value();
+        ICHECK(policy == "auto" || policy == "conservative" ||
+               policy == "deduplicate")
+            << kScheduleSynchronization
+            << " must be auto, conservative or deduplicate";
+      }
+    }
+    return tl::TileLangThreadSync(std::move(f), sync_scopes, policy);
   };
   return CreatePrimFuncPass(pass_func, 0, "tl.ThreadSync", {});
 }

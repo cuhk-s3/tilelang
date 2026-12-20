@@ -51,11 +51,148 @@ def test_manual_pipeline_is_preserved():
             for k in T.Pipelined(4, order=[0], stage=[0]):
                 A[k] += 1
 
-    transformed = _apply(kernel, {"tl.num_stages": 3})
+    transformed = _apply(kernel, {"tl.num_stages": 3, "tl.pipeline_stage": [0, 1], "tl.pipeline_order": [1, 0]})
     (loop,) = [loop for loop in collect_nodes(transformed, tvm.tirx.For) if str(loop.loop_var.name) == "k"]
     assert "num_stages" not in loop.annotations
+    assert "tl_pipeline_stage_override" not in loop.annotations
+    assert "tl_pipeline_order_override" not in loop.annotations
     assert list(map(int, loop.annotations["tl_pipeline_order"])) == [0]
     assert list(map(int, loop.annotations["tl_pipeline_stage"])) == [0]
+
+
+def _plan_pipeline(config, *, inject=False):
+    @T.prim_func
+    def kernel(A: T.Tensor((4, 128), T.float32), B: T.Tensor((4, 128), T.float32), C: T.Tensor((4, 128), T.float32)):
+        with T.Kernel(1, threads=128):
+            S = T.alloc_shared((128,), T.float32)
+            U = T.alloc_shared((128,), T.float32)
+            for k in T.Pipelined(4, num_stages=3):
+                T.copy(A[k, 0], S)
+                T.copy(B[k, 0], U)
+                for i in T.Parallel(128):
+                    C[k, i] = S[i] + U[i]
+
+    target = tvm.target.Target({"kind": "cuda", "arch": "sm_90"})
+    mod = tvm.IRModule.from_expr(kernel.with_attr("global_symbol", "main"))
+    settings = {
+        "tl.enable_auto_warp_specialization": "role_based",
+        "tl.UnrollLoop": {"auto_max_extent": 4, "explicit_unroll": True},
+        **config,
+    }
+    with tvm.transform.PassContext(config=settings):
+        mod = tvm.tirx.transform.BindTarget(target)(mod)
+        mod = tilelang.transform.MaterializeKernelLaunch()(mod)
+        mod = tilelang.cuda.transform.ApplyScheduleConfig()(mod)
+        mod = tilelang.cuda.transform.AutoWarpSpecialization()(mod)
+        mod = tilelang.cuda.transform.MaterializeWSSchedule()(mod)
+        mod = tilelang.cuda.transform.ProducerConsumerWarpSpecialized()(mod)
+        mod = tilelang.transform.UnrollLoop()(mod)
+        mod = tilelang.transform.PipelinePlanning()(mod)
+        if inject:
+            return tilelang.transform.InjectSoftwarePipeline()(mod)
+    (loop,) = [loop for loop in collect_nodes(mod, tvm.tirx.For) if loop.loop_var.name == "k"]
+    return loop
+
+
+@pytest.mark.parametrize(
+    "config,stages,order,depth",
+    [
+        ({"tl.pipeline_stage": [0, 0, 1]}, [0, 0, 1], [0, 1, 2], 2),
+        ({"tl.pipeline_stage": [0, 1, 2]}, [0, 1, 2], [0, 1, 2], 3),
+        ({"tl.pipeline_order": [1, 0, 2]}, [0, 0, 2], [1, 0, 2], 3),
+        ({"tl.num_stages": 1, "tl.pipeline_order": [1, 0, 2]}, [0, 0, 1], [1, 0, 2], 2),
+        ({"tl.pipeline_stage": [0, 0, 1], "tl.pipeline_order": [1, 0, 2]}, [0, 0, 1], [1, 0, 2], 2),
+    ],
+)
+def test_pipeline_plan(config, stages, order, depth):
+    annotations = _plan_pipeline(config).annotations
+    assert list(map(int, annotations["software_pipeline_stage"])) == stages
+    assert list(map(int, annotations["software_pipeline_order"])) == order
+    assert int(annotations["tl_pipelined_num_stages"]) == depth
+    if stages == [0, 1, 2]:
+        assert list(map(int, annotations["software_pipeline_async_producers"])) == [1, 0, 0]
+    assert "tl_pipeline_stage_override" not in annotations
+    assert "tl_pipeline_order_override" not in annotations
+
+
+@pytest.mark.parametrize("stages", [[0, 0, 1], [0, 1, 2]])
+def test_injected_pipeline_uses_configured_stages(stages):
+    mod = _plan_pipeline({"tl.pipeline_stage": stages, "tl.pipeline_order": [1, 0, 2]}, inject=True)
+    (loop,) = [loop for loop in collect_nodes(mod, tvm.tirx.For) if "tl_pipelined_num_stages" in loop.annotations]
+    assert int(loop.annotations["tl_pipelined_num_stages"]) == max(stages) + 1
+    assert int(tvm.arith.Analyzer().simplify(loop.extent)) == 4 - max(stages)
+
+
+@pytest.mark.parametrize("config", [{"tl.num_stages": 0}, {"tl.pipeline_stage": [0, 0, 0]}])
+def test_single_stage_order(config):
+    loop = _plan_pipeline({**config, "tl.pipeline_order": [1, 0, 2]})
+    assert "software_pipeline_stage" not in loop.annotations
+    first, second, _ = loop.body.seq
+    assert any(load.buffer.name == "B" for load in collect_nodes(first, tvm.tirx.BufferLoad))
+    assert any(load.buffer.name == "A" for load in collect_nodes(second, tvm.tirx.BufferLoad))
+
+
+def test_pipeline_override_rejects_wrong_length_and_dependencies():
+    with pytest.raises(tvm.error.InternalError, match="expects 3 scheduled statements"):
+        _plan_pipeline({"tl.pipeline_stage": [0, 1]})
+    with pytest.raises(tvm.error.InternalError, match="reverses a buffer dependency"):
+        _plan_pipeline({"tl.pipeline_stage": [0, 0, 0], "tl.pipeline_order": [2, 1, 0]})
+    with pytest.raises(tvm.error.InternalError, match="exceeds the loop extent"):
+        _plan_pipeline({"tl.pipeline_stage": [0, 0, 5]})
+
+
+def test_pipeline_survives_early_unrolling():
+    mod = tvm.IRModule.from_expr(_loop_kernel().with_attr("global_symbol", "main"))
+    settings = {"tl.pipeline_stage": [0], "tl.UnrollLoop": {"auto_max_extent": 4, "explicit_unroll": True}}
+    with tvm.transform.PassContext(config=settings):
+        mod = tilelang.transform.MaterializeKernelLaunch()(mod)
+        mod = tilelang.cuda.transform.ApplyScheduleConfig()(mod)
+        mod = tilelang.transform.UnrollLoop()(mod)
+    (loop,) = collect_nodes(mod, tvm.tirx.For)
+    assert list(map(int, loop.annotations["tl_pipeline_stage_override"])) == [0]
+
+
+@pytest.mark.parametrize("manual,expected", [(False, "rasterization2DRow<8>"), (True, "rasterization2DColumn<4>")])
+def test_tile_grouping(monkeypatch, manual, expected):
+    @T.prim_func
+    def kernel(A: T.Tensor((16, 16, 32), T.float32)):
+        with T.Kernel(16, 16, threads=32) as (bx, by):
+            T.use_swizzle(4, order="column", enable=manual)
+            for i in T.Parallel(32):
+                A[by, bx, i] += 1
+
+    monkeypatch.setitem(SCHEDULE_VALUES, "tile_grouping", 8)
+    monkeypatch.setitem(SCHEDULE_VALUES, "coalesced_width", None)
+    source = tilelang.lower(kernel, target=_TARGET).kernel_source
+    assert source.count("tl::rasterization2D") == 1
+    assert f"tl::{expected}()" in source
+
+
+@pytest.mark.parametrize("mode,aggressive,disabled", [("off", False, True), ("standard", False, False), ("aggressive", True, False)])
+def test_buffer_reuse_controls_shared_allocation(monkeypatch, mode, aggressive, disabled):
+    @T.prim_func
+    def kernel(A: T.Tensor((2, 128), T.float32), B: T.Tensor((2, 128), T.float32)):
+        with T.Kernel(1, threads=32):
+            S = T.alloc_shared((128,), T.float32)
+            U = T.alloc_shared((128,), T.float32)
+            T.copy(A[0, 0], S)
+            T.copy(S, B[0, 0])
+            T.copy(A[1, 0], U)
+            T.copy(U, B[1, 0])
+
+    merge = tilelang.transform.MergeSharedMemoryAllocations
+    calls = []
+
+    def record_merge(**kwargs):
+        calls.append(kwargs)
+        return merge(**kwargs)
+
+    monkeypatch.setitem(SCHEDULE_VALUES, "buffer_reuse", mode)
+    monkeypatch.setitem(SCHEDULE_VALUES, "coalesced_width", None)
+    monkeypatch.setattr(tilelang.transform, "MergeSharedMemoryAllocations", record_merge)
+    with tvm.transform.PassContext(config={"tl.disable_shared_memory_reuse": not disabled}):
+        tilelang.lower(kernel, target=_TARGET)
+    assert calls == [{"enable_aggressive_merge": aggressive, "disable_reuse": disabled}]
 
 
 def _copy_kernel():
@@ -71,7 +208,7 @@ def _copy_kernel():
             T.async_copy(A, S)
             T.ptx_wait_group(0)
             barrier = T.alloc_barrier([32])
-            T.tma_copy(A, S, barrier=barrier)
+            T.tma_copy(A, S, barrier=barrier, eviction_policy="evict_last")
 
     return kernel
 
@@ -83,16 +220,14 @@ def test_copy_schedule_override(instruction, expected_indices):
         {
             "tl.coalesced_width": 2,
             "tl.prefer_instruction": instruction,
-            "tl.disable_tma": False,
-            "tl.eviction_policy": "evict_last",
         },
     )
     calls = collect_calls(func, op="tl.tileop.copy")
     assert len(calls) == 4
     for index, call in enumerate(calls):
         assert int(call.annotations["coalesced_width"]) == 2
-        assert int(call.annotations["eviction_policy"]) == 2
-        assert not bool(call.annotations["disable_tma"])
+        assert "eviction_policy" not in call.annotations
+        assert "disable_tma" not in call.annotations
         if index in expected_indices:
             assert call.annotations["prefer_instruction"].value == instruction
         else:
@@ -101,6 +236,7 @@ def test_copy_schedule_override(instruction, expected_indices):
     assert "prefer_instruction" not in explicit_async.annotations
     assert "disable_tma" not in explicit_async.annotations
     (explicit_tma,) = collect_calls(func, op="tl.tileop.tma_copy")
+    assert int(explicit_tma.annotations["eviction_policy"]) == 2
     assert "prefer_instruction" not in explicit_tma.annotations
     assert "disable_tma" not in explicit_tma.annotations
 
@@ -143,7 +279,6 @@ def test_gemm_warp_policy():
         ("tl.coalesced_width", 0),
         ("tl.gemm_warp_policy", 3),
         ("tl.prefer_instruction", "invalid"),
-        ("tl.eviction_policy", "invalid"),
     ],
 )
 def test_invalid_schedule_config(key, value):
@@ -170,23 +305,22 @@ def test_managed_default_changes_public_lowering(monkeypatch):
     assert explicit_source == sync_source
 
 
-def test_managed_tma_defaults_change_public_lowering(monkeypatch):
+@pytest.mark.parametrize("disable_tma", [False, True])
+def test_per_copy_tma_hints_survive_schedule_config(disable_tma):
     @T.prim_func
     def kernel(A: T.Tensor((64, 64), T.float16), B: T.Tensor((64, 64), T.float16)):
         with T.Kernel(1, threads=128):
             S = T.alloc_shared((64, 64), T.float16)
             T.copy(A, S)
-            T.copy(S, B)
+            T.copy(S, B, disable_tma=disable_tma, eviction_policy="evict_last")
 
     target = tvm.target.Target({"kind": "cuda", "arch": "sm_90"})
-    monkeypatch.setitem(SCHEDULE_VALUES, "disable_tma", False)
-    monkeypatch.setitem(SCHEDULE_VALUES, "eviction_policy", "evict_last")
-    with tvm.transform.PassContext(config={"tl.disable_warp_specialized": True}):
-        enabled = tilelang.lower(kernel, target=target).kernel_source
-        monkeypatch.setitem(SCHEDULE_VALUES, "disable_tma", True)
-        disabled = tilelang.lower(kernel, target=target).kernel_source
-    assert "tl::tma_store<tl::CacheHintSm90::EVICT_LAST>" in enabled
-    assert "tl::tma_store" not in disabled
+    with tvm.transform.PassContext(config={"tl.disable_warp_specialized": True, "tl.prefer_instruction": "cp_async"}):
+        source = tilelang.lower(kernel, target=target).kernel_source
+    if disable_tma:
+        assert "tl::tma_store" not in source
+    else:
+        assert "tl::tma_store<tl::CacheHintSm90::EVICT_LAST>" in source
 
 
 def test_sync_default_preserves_explicit_async_codegen(monkeypatch):

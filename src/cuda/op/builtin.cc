@@ -49,13 +49,12 @@ TVM_REGISTER_PASS_CONFIG_OPTION(kEnableLowerLDGSTGPredicated, Bool);
 TVM_REGISTER_PASS_CONFIG_OPTION(kScheduleNumStages, Integer);
 TVM_REGISTER_PASS_CONFIG_OPTION(kScheduleCoalescedWidth, Integer);
 TVM_REGISTER_PASS_CONFIG_OPTION(kSchedulePreferInstruction, ffi::String);
-TVM_REGISTER_PASS_CONFIG_OPTION(kScheduleDisableTMA, Bool);
-TVM_REGISTER_PASS_CONFIG_OPTION(kScheduleEvictionPolicy, ffi::String);
 TVM_REGISTER_PASS_CONFIG_OPTION(kScheduleGemmWarpPolicy, Integer);
-TVM_REGISTER_PASS_CONFIG_OPTION(kDisableWarpGroupRegAlloc, Bool);
-TVM_REGISTER_PASS_CONFIG_OPTION(kAutoWSMaxBlocksPerSM, Integer);
-TVM_REGISTER_PASS_CONFIG_OPTION(kAutoWSAuxiliaryRegisters, Integer);
-TVM_REGISTER_PASS_CONFIG_OPTION(kAutoWSCpAsyncLoadRegisters, Integer);
+TVM_REGISTER_PASS_CONFIG_OPTION(kSchedulePipelineStage, ffi::Array<Integer>);
+TVM_REGISTER_PASS_CONFIG_OPTION(kSchedulePipelineOrder, ffi::Array<Integer>);
+TVM_REGISTER_PASS_CONFIG_OPTION(kScheduleTileGrouping, Integer);
+TVM_REGISTER_PASS_CONFIG_OPTION(kScheduleSynchronization, ffi::String);
+TVM_REGISTER_PASS_CONFIG_OPTION(kScheduleBufferReuse, ffi::String);
 
 DataType CuTensorMapType() { return DataType::UInt(8, 128); }
 

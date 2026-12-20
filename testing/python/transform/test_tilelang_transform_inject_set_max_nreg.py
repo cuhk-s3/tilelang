@@ -1,5 +1,3 @@
-import pytest
-
 from tilelang import tvm as tvm
 import tilelang as tl
 import tilelang.language as T
@@ -38,8 +36,7 @@ def _find_if_with_set_max_nreg(func, then_call, else_call):
 
 
 @tilelang.testing.requires_cuda
-@pytest.mark.parametrize("disable_reg_alloc", [False, True])
-def test_inject_set_max_nreg(disable_reg_alloc):
+def test_inject_set_max_nreg():
     """Test the InjectSetMaxNReg pass"""
 
     @T.prim_func
@@ -92,16 +89,10 @@ def test_inject_set_max_nreg(disable_reg_alloc):
     # Apply the InjectSetMaxNReg pass
     func = before
     mod = tvm.IRModule.from_expr(func.with_attr("global_symbol", "main"))
-    with tvm.transform.PassContext(config={"tl.disable_warp_group_reg_alloc": disable_reg_alloc}):
-        mod = tl.cuda.transform.AnnotateWarpGroupRegAlloc()(mod)
+    mod = tl.cuda.transform.AnnotateWarpGroupRegAlloc()(mod)
     mod = tl.transform.LowerOpaqueBlock()(mod)
 
-    if disable_reg_alloc:
-        assert not _collect_set_max_nreg(mod["main"].body)
-        assert "annotate_producer_reg_dealloc" not in str(mod)
-        assert "annotate_consumer_reg_alloc" not in str(mod)
-    else:
-        _find_if_with_set_max_nreg(mod["main"], (24, 0), (240, 1))
+    _find_if_with_set_max_nreg(mod["main"], (24, 0), (240, 1))
 
 
 @tilelang.testing.requires_cuda

@@ -142,7 +142,7 @@ def main(
         print("Ref: {:.2f} ms".format(latency))
         print("Ref: {:.2f} TFlops".format(total_flops / latency * 1e-9))
         latency = profiler.do_bench(warmup=500)
-        print("Tile-lang: {:.2f} ms".format(latency))
+        print("Tile-lang: {:.8f} ms".format(latency))
         print("Tile-lang: {:.2f} TFlops".format(total_flops / latency * 1e-9))
     else:
         kernel = flashattn(batch, heads, seq_q, seq_kv, dim, is_causal)

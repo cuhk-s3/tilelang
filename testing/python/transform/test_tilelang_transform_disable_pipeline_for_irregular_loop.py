@@ -11,6 +11,7 @@ from tilelang import tvm as tvm
 import tilelang as tl
 import tilelang.testing
 import tilelang.language as T
+from tilelang.testing.ir import collect_nodes
 from tvm import tirx
 from tvm.tirx import Evaluate, For, PyStmtExprVisitor
 
@@ -163,6 +164,19 @@ def test_break_in_pipelined_loop_is_not_pipelined():
     func = _run(_make("break", "Pipelined"))
     assert not _is_pipelined(func)
     assert _stray_exits(func) == []
+
+
+def test_irregular_loop_strips_schedule_overrides():
+    for exit_kind in ("continue", "break"):
+        func = _make(exit_kind, "Pipelined")
+        mod = tvm.IRModule.from_expr(func.with_attr("global_symbol", "main"))
+        with tvm.transform.PassContext(config={"tl.pipeline_stage": [0, 1], "tl.pipeline_order": [1, 0]}):
+            mod = tl.cuda.transform.ApplyScheduleConfig()(mod)
+            mod = tl.transform.DisablePipelineForIrregularLoop()(mod)
+        (loop,) = [node for node in collect_nodes(mod, For) if node.loop_var.name == "j"]
+        assert "num_stages" not in loop.annotations
+        assert "tl_pipeline_stage_override" not in loop.annotations
+        assert "tl_pipeline_order_override" not in loop.annotations
 
 
 def test_if_in_pipelined_loop_stays_pipelined():

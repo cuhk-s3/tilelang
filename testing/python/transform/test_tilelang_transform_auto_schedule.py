@@ -28,10 +28,9 @@ def _prepare(func):
     return mod
 
 
-def _auto_warp_specialization(mod, scheduler="role_based", pass_configs=None):
+def _auto_warp_specialization(mod, scheduler="role_based"):
     """Apply AutoWarpSpecialization with the scheduler opted in via pass config."""
-    config = {"tl.enable_auto_warp_specialization": scheduler, **(pass_configs or {})}
-    with tvm.transform.PassContext(config=config):
+    with tvm.transform.PassContext(config={"tl.enable_auto_warp_specialization": scheduler}):
         return tilelang.cuda.transform.AutoWarpSpecialization()(mod)
 
 
@@ -1197,6 +1196,7 @@ def test_cp_async_copy_is_a_load_producer():
     — so it leaves the workers like a TMA copy."""
     mod, schedule = _schedule(_cp_async_load_kernel())
     assert schedule is not None
+    assert [(str(role.name), int(role.max_nreg)) for role in schedule.roles] == [("Worker", 80), ("Load", 48)]
     bufs = _alloc_buffers(mod)
     tvm.ir.assert_structural_equal(schedule.pipelines[0], T.WSPipeline("S", [bufs["S"]], depth=2))
     tvm.ir.assert_structural_equal(
@@ -1222,49 +1222,6 @@ def test_cp_async_copy_is_a_load_producer():
     script = str(tilelang.cuda.transform.MaterializeWSSchedule()(mod)["main"])
     assert "ptx_commit_group" in script
     assert "ptx_cp_async_barrier_noinc" in script
-
-
-@pytest.mark.parametrize(
-    "cp_async,config,worker_registers,load_registers",
-    [
-        (False, {"tl.auto_ws_auxiliary_registers": 32}, 96, 32),
-        (False, {"tl.auto_ws_max_blocks_per_sm": 2}, 232, 24),
-        (True, {"tl.auto_ws_cp_async_load_registers": 64}, 64, 64),
-    ],
-)
-def test_auto_ws_resource_overrides(cp_async, config, worker_registers, load_registers):
-    func = _cp_async_load_kernel() if cp_async else _pipelined_load_kernel()
-    mod = _auto_warp_specialization(_prepare(func), pass_configs=config)
-    schedule = _root_schedule(mod["main"])
-    assert schedule is not None
-    assert [(str(role.name), int(role.max_nreg)) for role in schedule.roles] == [
-        ("Worker", worker_registers),
-        ("Load", load_registers),
-    ]
-
-
-@pytest.mark.parametrize(
-    "key,value",
-    [
-        ("tl.auto_ws_max_blocks_per_sm", 0),
-        ("tl.auto_ws_auxiliary_registers", 25),
-        ("tl.auto_ws_cp_async_load_registers", 264),
-    ],
-)
-def test_auto_ws_invalid_resource_override(key, value):
-    with pytest.raises(tvm.error.InternalError, match=key):
-        _auto_warp_specialization(_prepare(_pipelined_load_kernel()), pass_configs={key: value})
-
-
-def test_disable_register_allocation_for_materialized_schedule():
-    mod = _auto_warp_specialization(_prepare(_pipelined_load_kernel()))
-    mod = tilelang.cuda.transform.MaterializeWSSchedule()(mod)
-    from tilelang.testing.ir import collect_calls
-
-    assert collect_calls(mod, op="tl.set_max_nreg")
-    with tvm.transform.PassContext(config={"tl.disable_warp_group_reg_alloc": True}):
-        disabled = tilelang.cuda.transform.AnnotateWarpGroupRegAlloc()(mod)
-    assert not collect_calls(disabled, op="tl.set_max_nreg")
 
 
 @tilelang.testing.requires_cuda

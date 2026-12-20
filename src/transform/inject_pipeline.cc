@@ -952,11 +952,23 @@ Buffer RewritePipelineTmaBarriers(
   allocated_buffers.insert(barrier_buf);
   block_local_allocs.push_back(barrier_buf);
 
-  // Find the index of the last TMA copy for arrive emission.
-  int last_tma_idx = -1;
-  for (size_t i = 0; i < original_order.size(); i++) {
-    if (!is_zero(tma_copies[i]))
-      last_tma_idx = static_cast<int>(i);
+  // The source indices still identify the copies, but the final schedule
+  // determines which copy arrives and which later stage waits first.
+  size_t last_tma_idx = original_order.size();
+  size_t wait_idx = original_order.size();
+  auto position = [&](size_t i) {
+    const auto &info = pipeline_info.at(original_order[i]);
+    return std::make_pair(info.stage, info.order);
+  };
+  for (size_t i = 0; i < original_order.size(); ++i) {
+    if (!is_zero(tma_copies[i]) && (last_tma_idx == original_order.size() ||
+                                    position(last_tma_idx) < position(i))) {
+      last_tma_idx = i;
+    }
+    if (position(i).first > 0 && (wait_idx == original_order.size() ||
+                                  position(i) < position(wait_idx))) {
+      wait_idx = i;
+    }
   }
 
   // Phase 1: Rewrite TMA copy blocks - all share barrier slot 0.
@@ -966,7 +978,7 @@ Buffer RewritePipelineTmaBarriers(
     if (is_zero(tma_copies[i]))
       continue;
 
-    bool is_last = (static_cast<int>(i) == last_tma_idx);
+    bool is_last = i == last_tma_idx;
     SBlock old_block = original_order[i];
     CopyToTmaCopyRewriter rewriter(barrier_buf,
                                    /*barrier_id=*/IntImm(DataType::Int(32), 0),
@@ -984,16 +996,9 @@ Buffer RewritePipelineTmaBarriers(
     original_order.Set(i, new_block);
   }
 
-  // Phase 2: Insert waits in consumer blocks (blocks that depend on TMA data).
-  // For simplicity, we insert waits before the first block whose stage > 0.
-  bool waits_inserted = false;
-  for (size_t i = 0; i < original_order.size(); i++) {
-    if (waits_inserted)
-      break;
-    SBlock old_block = original_order[i];
-    int stage = pipeline_info.at(old_block).stage;
-    if (stage == 0)
-      continue; // still in producer stage
+  // Phase 2: Wait once, before the earliest block in a later stage.
+  if (wait_idx != original_order.size()) {
+    SBlock old_block = original_order[wait_idx];
 
     // Wait on barrier slot 0 with single-slot parity.
     // ExpandPipelineBarriers will rewrite index and parity for versioning.
@@ -1017,8 +1022,7 @@ Buffer RewritePipelineTmaBarriers(
     PipelineAnnotation anno = pipeline_info.at(old_block);
     pipeline_info.erase(old_block);
     pipeline_info.emplace(new_block, anno);
-    original_order.Set(i, new_block);
-    waits_inserted = true;
+    original_order.Set(wait_idx, new_block);
   }
 
   return barrier_buf;

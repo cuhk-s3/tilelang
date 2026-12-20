@@ -97,7 +97,7 @@ private:
     // user decisions and take precedence over automatic planning.
     if (op->name_hint != "tilelang_root" || original_threads_ == 0 ||
         op->annotations.count(kWSScheduleKey) ||
-        HasManualWarpSpecialization(op->body)) {
+        HasExplicitSchedule(op->body)) {
       return StmtMutator::VisitStmt_(op);
     }
 

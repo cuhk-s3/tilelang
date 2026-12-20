@@ -37,13 +37,11 @@
 
 #include "./role_based_scheduler.h"
 
-#include <tvm/ir/transform.h>
 #include <tvm/runtime/logging.h>
 #include <tvm/tirx/stmt_functor.h>
 
 #include <algorithm>
 #include <array>
-#include <limits>
 #include <map>
 #include <memory>
 #include <optional>
@@ -88,18 +86,6 @@ constexpr int kHeuristicBlocksPerSM = 4;
 constexpr int kMaxThreadsPerSM = 2048;
 constexpr int kSmemBytesPerSM = 228 * 1024; // sm90 / sm100
 constexpr int kTmemBytesPerSM = 256 * 1024; // 512 b32 columns of 128 rows
-
-int ScheduleIntegerConfig(const char *key, int default_value, int min_value,
-                          int max_value, int multiple = 1) {
-  int64_t value = tvm::transform::PassContext::Current()
-                      ->GetConfig<Integer>(key, Integer(default_value))
-                      .value()
-                      ->value;
-  ICHECK(value >= min_value && value <= max_value && value % multiple == 0)
-      << key << " must be a multiple of " << multiple << " in [" << min_value
-      << ", " << max_value << "], got " << value;
-  return static_cast<int>(value);
-}
 
 // The occupancy annotation from the T.annotate_min_blocks_per_sm
 // wrapper, 0 when absent.
@@ -459,15 +445,7 @@ private:
 class RoleBasedScheduler {
 public:
   RoleBasedScheduler(Target target, int worker_threads)
-      : target_(std::move(target)), worker_threads_(worker_threads),
-        max_blocks_per_sm_(
-            ScheduleIntegerConfig(kAutoWSMaxBlocksPerSM, kHeuristicBlocksPerSM,
-                                  1, std::numeric_limits<int>::max())),
-        auxiliary_registers_(ScheduleIntegerConfig(
-            kAutoWSAuxiliaryRegisters, kAuxiliaryRoleNumRegisters, 24, 256, 8)),
-        cp_async_load_registers_(
-            ScheduleIntegerConfig(kAutoWSCpAsyncLoadRegisters,
-                                  kCpAsyncLoadNumRegisters, 24, 256, 8)) {}
+      : target_(std::move(target)), worker_threads_(worker_threads) {}
 
   Optional<WSSchedule> Run(const SBlock &block, const Stmt &body) {
     if (!TargetHasBulkCopy(target_)) {
@@ -1094,7 +1072,7 @@ private:
       return 0;
     int budget = num_warps / 4 * avg;
     for (int wg = worker_warps / 4; wg < num_warps / 4; ++wg) {
-      int nreg = auxiliary_registers_; // idle warps donate too
+      int nreg = kAuxiliaryRoleNumRegisters; // idle warps donate too
       for (const RolePlan &p : plans)
         if (p.role != Role::kWorker && p.warp_lo < (wg + 1) * 4 &&
             wg * 4 < p.warp_hi)
@@ -1133,8 +1111,8 @@ private:
       else
         tmem_bytes += bytes * versions;
     }
-    int64_t blocks =
-        std::min<int64_t>(max_blocks_per_sm_, kMaxThreadsPerSM / num_threads);
+    int64_t blocks = std::min<int64_t>(kHeuristicBlocksPerSM,
+                                       kMaxThreadsPerSM / num_threads);
     if (smem_bytes > 0)
       blocks = std::min<int64_t>(blocks, kSmemBytesPerSM / smem_bytes);
     if (tmem_bytes > 0)
@@ -1156,8 +1134,9 @@ private:
         continue;
       }
       bool wide = role == Role::kLoad && HasCpAsyncLoad();
-      plans.push_back({role, cursor, cursor + (wide ? 4 : 1),
-                       wide ? cp_async_load_registers_ : auxiliary_registers_});
+      plans.push_back(
+          {role, cursor, cursor + (wide ? 4 : 1),
+           wide ? kCpAsyncLoadNumRegisters : kAuxiliaryRoleNumRegisters});
       cursor = plans.back().warp_hi;
     }
     int num_warps = (cursor + 3) / 4 * 4;
@@ -1264,9 +1243,6 @@ private:
 
   Target target_;
   int worker_threads_;
-  int max_blocks_per_sm_;
-  int auxiliary_registers_;
-  int cp_async_load_registers_;
   int annotated_min_blocks_ = 0;
   Array<Buffer> alloc_buffers_;
   BufferLayoutMap layout_map_;

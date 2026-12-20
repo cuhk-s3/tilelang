@@ -428,8 +428,29 @@ def test_sync_let_stmt():
     tvm.ir.assert_structural_equal(mod["main"], expected)
 
 
+@pytest.mark.parametrize("policy,count", [("auto", 2), ("conservative", 2), ("deduplicate", 1)])
+def test_schedule_deduplicates_full_barriers_only(policy, count):
+    @T.prim_func
+    def func():
+        tx = T.launch_thread("threadIdx.x", 128)
+        ty = T.launch_thread("threadIdx.y", 1)
+        tz = T.launch_thread("threadIdx.z", 1)
+        T.tvm_storage_sync("shared")
+        T.tvm_storage_sync("shared")
+        T.evaluate(T.call_intrin("int32", "tirx.tvm_storage_sync", "shared", 3, 64))
+        T.evaluate(T.call_intrin("int32", "tirx.tvm_storage_sync", "shared", 3, 64))
+
+    target = tvm.target.Target({"kind": "cuda", "arch": "sm_89"})
+    mod = tvm.IRModule({"main": func.with_attr("target", target)})
+    with tvm.transform.PassContext(config={"tl.synchronization": policy}):
+        lowered = tilelang.transform.ThreadSync("shared")(mod)["main"]
+    assert len(_storage_syncs(lowered)) == count
+    assert len(_storage_syncs(lowered, arg_count=3)) == 2
+
+
 @tilelang.testing.requires_cuda
-def test_sync_shared_dyn_stmatrix_loop_hoist():
+@pytest.mark.parametrize("policy", ["auto", "conservative"])
+def test_sync_shared_dyn_stmatrix_loop_hoist(policy):
     @T.prim_func
     def func():
         buf_dyn_shmem = T.alloc_buffer((98304,), "uint8", scope="shared.dyn")
@@ -462,14 +483,19 @@ def test_sync_shared_dyn_stmatrix_loop_hoist():
                 )
             )
 
-    mod = tvm.IRModule({"main": func})
-    mod = tilelang.transform.ThreadSync("shared.dyn")(mod)
+    target = tvm.target.Target({"kind": "cuda", "arch": "sm_89"})
+    mod = tvm.IRModule({"main": func.with_attr("target", target)})
+    with tvm.transform.PassContext(config={"tl.synchronization": policy}):
+        mod = tilelang.transform.ThreadSync("shared.dyn")(mod)
     lowered = mod["main"]
     syncs = _storage_syncs(lowered, "shared.dyn")
     assert syncs
     loops = collect_nodes(lowered, tirx.For)
     assert len(loops) == 1 and loops[0].kind == tirx.ForKind.UNROLLED
     assert int(loops[0].extent) == 8
+    if policy == "conservative":
+        assert len(_storage_syncs(loops[0], "shared.dyn")) == len(syncs)
+        return
     assert not _storage_syncs(loops[0], "shared.dyn")
     for call in syncs:
         _assert_stmt_order(lowered, _sync_stmt(lowered, call), loops[0])

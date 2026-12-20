@@ -57,7 +57,7 @@ from tilelang.ir import get_stmt_span, stamp_stmt_spans
 # Loop annotations consumed by PipelinePlanning to enable software
 # pipelining. They are set by the frontend for T.Pipelined loops
 # (see PipelinedFor in src/ir.cc).
-_PIPELINE_ANNOTATIONS = ("num_stages", "tl_pipeline_order", "tl_pipeline_stage")
+_PIPELINE_ANNOTATIONS = ("num_stages", "tl_pipeline_order", "tl_pipeline_stage", "tl_pipeline_order_override", "tl_pipeline_stage_override")
 
 # Op name suffixes of the loop-exit intrinsics. The prefix differs between
 # TVM versions (tir. vs tirx.), hence the suffix match.

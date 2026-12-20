@@ -5,10 +5,12 @@
  */
 
 #include <tvm/ir/transform.h>
+#include <tvm/tirx/builtin.h>
 #include <tvm/tirx/op.h>
 #include <tvm/tirx/stmt_functor.h>
 #include <tvm/tirx/transform.h>
 
+#include <algorithm>
 #include <limits>
 #include <utility>
 
@@ -18,6 +20,7 @@
 #include "op/utils.h"
 #include "support/check.h"
 #include "transform/common/attr.h"
+#include "transform/common/warp_specialize.h"
 
 namespace tvm {
 namespace tl {
@@ -50,7 +53,10 @@ public:
         gemm_warp_policy_(
             ReadIntegerConfig(ctx, kScheduleGemmWarpPolicy, 0, 2)),
         prefer_instruction_(ctx->GetConfig<String>(kSchedulePreferInstruction)),
-        disable_tma_(ctx->GetConfig<Bool>(kScheduleDisableTMA)) {
+        stages_(ctx->GetConfig<Array<Integer>>(kSchedulePipelineStage)),
+        orders_(ctx->GetConfig<Array<Integer>>(kSchedulePipelineOrder)),
+        tile_grouping_(ReadIntegerConfig(ctx, kScheduleTileGrouping, 1,
+                                         std::numeric_limits<int>::max())) {
     if (prefer_instruction_.has_value()) {
       const String &instruction = prefer_instruction_.value();
       ICHECK(instruction == "sync" || instruction == "cp_async" ||
@@ -58,16 +64,22 @@ public:
           << kSchedulePreferInstruction
           << " must be sync, cp_async, or tma, got " << instruction;
     }
-    if (Optional<String> policy =
-            ctx->GetConfig<String>(kScheduleEvictionPolicy)) {
-      const String &name = policy.value();
-      ICHECK(name == "evict_normal" || name == "evict_first" ||
-             name == "evict_last")
-          << kScheduleEvictionPolicy
-          << " must be evict_normal, evict_first, or evict_last, got " << name;
-      eviction_policy_ = Integer(name == "evict_first"  ? 1
-                                 : name == "evict_last" ? 2
-                                                        : 0);
+    if (stages_.defined()) {
+      ICHECK(!stages_.value().empty()) << kSchedulePipelineStage;
+      int64_t max_stage = 0;
+      for (const Integer &stage : stages_.value()) {
+        ICHECK(!stage->dtype.is_bool() && stage->value >= 0 &&
+               stage->value < std::numeric_limits<int>::max())
+            << kSchedulePipelineStage << " requires nonnegative stage numbers";
+        max_stage = std::max(max_stage, stage->value);
+      }
+      num_stages_ = Integer(static_cast<int>(max_stage + 1));
+    }
+    if (orders_.defined()) {
+      const Array<Integer> &orders = orders_.value();
+      ICHECK(!orders.empty()) << kSchedulePipelineOrder;
+      ICHECK(!stages_.defined() || orders.size() == stages_.value().size())
+          << "tl.pipeline_stage and tl.pipeline_order must have equal length";
     }
   }
 
@@ -78,6 +90,49 @@ public:
   }
 
 private:
+  Stmt VisitStmt_(const AttrStmtNode *op) final {
+    bool saved_grid_y = has_grid_y_;
+    bool saved_manual_ws = manual_ws_;
+    if (op->attr_key == tirx::attr::thread_extent) {
+      const auto *iv = op->node.as<IterVarNode>();
+      if (iv && iv->thread_tag == "blockIdx.y") {
+        has_grid_y_ = true;
+      }
+    } else if (op->attr_key == "warp_specialize" ||
+               op->attr_key == attr::kWarpSpecializationScope) {
+      manual_ws_ = true;
+    }
+    Stmt stmt = StmtExprMutator::VisitStmt_(op);
+    has_grid_y_ = saved_grid_y;
+    manual_ws_ = saved_manual_ws;
+    return stmt;
+  }
+
+  Stmt VisitStmt_(const SBlockNode *op) final {
+    bool saved_manual_ws = manual_ws_;
+    manual_ws_ = manual_ws_ || op->annotations.count(kWSScheduleKey);
+    SBlock block = Downcast<SBlock>(StmtExprMutator::VisitStmt_(op));
+    manual_ws_ = saved_manual_ws;
+    if (!tile_grouping_.defined() || !has_grid_y_ || !IsDeviceMainBlock(op)) {
+      return block;
+    }
+    // Emit the same kernel metadata as T.use_swizzle, once per launch.
+    bool has_swizzle = false;
+    PostOrderVisit(block->body, [&](const ObjectRef &node) {
+      const auto *attr = node.as<AttrStmtNode>();
+      if (attr && attr->attr_key == "threadblock_swizzle_pattern") {
+        has_swizzle = true;
+      }
+    });
+    if (!has_swizzle) {
+      Call pattern(DataType::Handle(), builtin::tvm_tuple(),
+                   {StringImm("rasterization2DRow"), tile_grouping_.value()});
+      block.CopyOnWrite()->body = AttrStmt(
+          Integer(0), "threadblock_swizzle_pattern", pattern, block->body);
+    }
+    return block;
+  }
+
   Stmt VisitStmt_(const ForNode *op) final {
     bool outermost_parallel =
         op->kind == ForKind::kParallel && parallel_depth_ == 0;
@@ -92,15 +147,26 @@ private:
     bool pipelined =
         annotations.count(attr::kPipelined) || annotations.count("num_stages");
     annotations.erase(attr::kPipelined);
-    bool manual_pipeline = annotations.count("tl_pipeline_order") ||
-                           annotations.count("tl_pipeline_stage") ||
-                           annotations.count("software_pipeline_order") ||
-                           annotations.count("software_pipeline_stage");
-    if (pipelined && !manual_pipeline && num_stages_.defined()) {
-      if (num_stages_.value()->value == 0) {
-        annotations.erase("num_stages");
-      } else {
-        annotations.Set("num_stages", num_stages_.value());
+    if (pipelined && !HasExplicitPipelineSchedule(loop.get()) &&
+        !(manual_ws_ && (stages_.defined() || orders_.defined()))) {
+      if (num_stages_.defined()) {
+        if (num_stages_.value()->value == 0) {
+          annotations.erase("num_stages");
+        } else {
+          annotations.Set("num_stages", num_stages_.value());
+        }
+      }
+      if (stages_.defined()) {
+        annotations.Set(attr::kPipelineStageOverride, stages_.value());
+      }
+      if (orders_.defined()) {
+        if (!annotations.count("num_stages")) {
+          // With pipelining disabled, only reorder within each iteration.
+          annotations.Set("num_stages", Integer(1));
+          annotations.Set(attr::kPipelineStageOverride,
+                          Array<Integer>(orders_.value().size(), Integer(0)));
+        }
+        annotations.Set(attr::kPipelineOrderOverride, orders_.value());
       }
     }
     if (outermost_parallel && coalesced_width_.defined()) {
@@ -150,27 +216,18 @@ private:
     if (coalesced_width_.defined()) {
       annotations.Set("coalesced_width", coalesced_width_.value());
     }
-    if (eviction_policy_.defined()) {
-      annotations.Set("eviction_policy", eviction_policy_.value());
-    }
     // Explicit async APIs own their synchronization and instruction family.
-    if (ordinary_copy) {
-      if (disable_tma_.defined()) {
-        annotations.Set("disable_tma", disable_tma_.value());
-      }
-      if (prefer_instruction_.has_value()) {
-        TileOperator tile_op = ParseOperator(call);
-        const auto *copy = tile_op.as<CopyNode>();
-        ICHECK(copy != nullptr);
-        bool global_to_shared =
-            IsGlobalBuffer(copy->src) && IsSharedBuffer(copy->dst);
-        bool shared_to_global =
-            IsSharedBuffer(copy->src) && IsGlobalBuffer(copy->dst);
-        const String &instruction = prefer_instruction_.value();
-        if (global_to_shared ||
-            (shared_to_global && instruction != "cp_async")) {
-          annotations.Set("prefer_instruction", StringImm(instruction));
-        }
+    if (ordinary_copy && prefer_instruction_.has_value()) {
+      TileOperator tile_op = ParseOperator(call);
+      const auto *copy = tile_op.as<CopyNode>();
+      ICHECK(copy != nullptr);
+      bool global_to_shared =
+          IsGlobalBuffer(copy->src) && IsSharedBuffer(copy->dst);
+      bool shared_to_global =
+          IsSharedBuffer(copy->src) && IsGlobalBuffer(copy->dst);
+      const String &instruction = prefer_instruction_.value();
+      if (global_to_shared || (shared_to_global && instruction != "cp_async")) {
+        annotations.Set("prefer_instruction", StringImm(instruction));
       }
     }
     call.CopyOnWrite()->annotations = std::move(annotations);
@@ -180,9 +237,12 @@ private:
   Optional<Integer> num_stages_;
   Optional<Integer> coalesced_width_;
   Optional<Integer> gemm_warp_policy_;
-  Optional<Integer> eviction_policy_;
   Optional<String> prefer_instruction_;
-  Optional<Bool> disable_tma_;
+  Optional<Array<Integer>> stages_;
+  Optional<Array<Integer>> orders_;
+  Optional<Integer> tile_grouping_;
+  bool has_grid_y_ = false;
+  bool manual_ws_ = false;
   int parallel_depth_ = 0;
 };
 

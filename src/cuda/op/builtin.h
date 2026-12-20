@@ -78,17 +78,12 @@ static constexpr const char *kScheduleNumStages = "tl.num_stages";
 static constexpr const char *kScheduleCoalescedWidth = "tl.coalesced_width";
 static constexpr const char *kSchedulePreferInstruction =
     "tl.prefer_instruction";
-static constexpr const char *kScheduleDisableTMA = "tl.disable_tma";
-static constexpr const char *kScheduleEvictionPolicy = "tl.eviction_policy";
 static constexpr const char *kScheduleGemmWarpPolicy = "tl.gemm_warp_policy";
-static constexpr const char *kDisableWarpGroupRegAlloc =
-    "tl.disable_warp_group_reg_alloc";
-static constexpr const char *kAutoWSMaxBlocksPerSM =
-    "tl.auto_ws_max_blocks_per_sm";
-static constexpr const char *kAutoWSAuxiliaryRegisters =
-    "tl.auto_ws_auxiliary_registers";
-static constexpr const char *kAutoWSCpAsyncLoadRegisters =
-    "tl.auto_ws_cp_async_load_registers";
+static constexpr const char *kSchedulePipelineStage = "tl.pipeline_stage";
+static constexpr const char *kSchedulePipelineOrder = "tl.pipeline_order";
+static constexpr const char *kScheduleTileGrouping = "tl.tile_grouping";
+static constexpr const char *kScheduleSynchronization = "tl.synchronization";
+static constexpr const char *kScheduleBufferReuse = "tl.buffer_reuse";
 
 // fast math related op
 // __exp(x) - fast exponential

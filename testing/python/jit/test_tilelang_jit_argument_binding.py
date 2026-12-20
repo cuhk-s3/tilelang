@@ -43,22 +43,35 @@ def test_lazy_jit_cache_key_canonicalizes_defaults_and_call_forms():
 
 def test_lazy_jit_call_form_cache_skips_rebinding(monkeypatch):
     sentinel_kernel = object()
-    canonical_key, _ = _lazy_kernel_factory.func.parse_args(
-        hidden=512,
-        token_stride=512,
-    )
     _lazy_kernel_factory.mode = "lazy"
     _lazy_kernel_factory.func.set_mode("lazy")
-    _lazy_kernel_factory._kernel_cache[canonical_key] = sentinel_kernel
+    monkeypatch.setattr(_lazy_kernel_factory, "_kernel_cache", {})
+    monkeypatch.setattr(_lazy_kernel_factory, "compile", lambda **kwargs: sentinel_kernel)
     _lazy_kernel_factory._call_form_cache.clear()
 
     assert _lazy_kernel_factory(hidden=512, token_stride=512) is sentinel_kernel
 
-    def fail_parse_args(*args, **kwargs):
-        raise AssertionError("call-form cache hit should skip parse_args")
+    def fail_rebinding(*args, **kwargs):
+        raise AssertionError("call-form cache hit should skip argument resolution")
 
-    monkeypatch.setattr(_lazy_kernel_factory.func, "parse_args", fail_parse_args)
+    monkeypatch.setattr(_lazy_kernel_factory.func, "resolve_call", fail_rebinding)
     assert _lazy_kernel_factory(hidden=512, token_stride=512) is sentinel_kernel
+
+
+def test_lazy_jit_tracks_schedule_edits(monkeypatch):
+    from tilelang.cuda.compile_options.schedule import SCHEDULE_VALUES
+
+    order = [0, 1]
+    monkeypatch.setitem(SCHEDULE_VALUES, "pipeline_order", order)
+    monkeypatch.setitem(SCHEDULE_VALUES, "pipeline_stage", None)
+    monkeypatch.setattr(_lazy_kernel_factory, "_kernel_cache", {})
+    monkeypatch.setattr(_lazy_kernel_factory, "compile", lambda *args: object())
+    _lazy_kernel_factory._call_form_cache.clear()
+    first = _lazy_kernel_factory(256, 256)
+    order.reverse()
+    assert _lazy_kernel_factory(256, 256) is not first
+    order.reverse()
+    assert _lazy_kernel_factory(256, 256) is first
 
 
 def test_lazy_jit_call_form_cache_requires_hashable_arguments():

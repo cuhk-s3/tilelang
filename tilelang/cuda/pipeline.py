@@ -261,8 +261,15 @@ def CUDAPassPipelineBody(mod: IRModule, target: Target) -> IRModule:
 
     # MergeSharedMemoryAllocations must be applied after SplitHostDevice
     # because the merged allocation site is at the beginning of each device function
-    enable_aggressive_merge = should_enable_aggressive_merge(pass_ctx=pass_ctx, target=target)
-    disable_reuse = should_disable_shared_memory_reuse(pass_ctx=pass_ctx)
+    reuse = pass_ctx.config.get("tl.buffer_reuse")
+    if reuse is None:
+        enable_aggressive_merge = should_enable_aggressive_merge(pass_ctx=pass_ctx, target=target)
+        disable_reuse = should_disable_shared_memory_reuse(pass_ctx=pass_ctx)
+    else:
+        if reuse not in ("off", "standard", "aggressive"):
+            raise ValueError("tl.buffer_reuse must be 'off', 'standard' or 'aggressive'")
+        enable_aggressive_merge = reuse == "aggressive"
+        disable_reuse = reuse == "off"
     mod = tilelang.transform.MergeSharedMemoryAllocations(enable_aggressive_merge=enable_aggressive_merge, disable_reuse=disable_reuse)(mod)
 
     # @CUDA-specific
@@ -281,7 +288,7 @@ def CUDAPassPipelineBody(mod: IRModule, target: Target) -> IRModule:
 
     mod = tilelang.transform.MergeIfStmt()(mod)
 
-    if allow_warp_specialized(pass_ctx=pass_ctx, target=target) or pass_ctx.config.get("tl.disable_warp_group_reg_alloc", False):
+    if allow_warp_specialized(pass_ctx=pass_ctx, target=target):
         mod = tilelang.cuda.transform.AnnotateWarpGroupRegAlloc()(mod)
 
     mod = tilelang.transform.MakePackedAPI()(mod)

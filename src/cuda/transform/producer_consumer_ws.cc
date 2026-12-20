@@ -2624,8 +2624,8 @@ tvm::transform::Pass ProducerConsumerWarpSpecialized() {
             .value_or(false)) {
       return f;
     }
-    // Skip if the function already has manual WS.
-    if (HasManualWarpSpecialization(f->body)) {
+    // A manual warp scope or pipeline schedule owns the statement order.
+    if (HasExplicitSchedule(f->body)) {
       return f;
     }
     // Skip if TMA is not available.

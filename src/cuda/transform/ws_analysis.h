@@ -67,9 +67,9 @@ std::optional<GemmInfo> GetGemmInfo(const TileOperator &op);
 
 bool IsProducer(TileStmtKind kind);
 
-/// Both the T.ws() language-level attr ("warp_specialize") and the
-/// compiler-level attr (kWarpSpecializationScope).
-bool HasManualWarpSpecialization(const Stmt &stmt);
+/// A manual warp scope or a pipeline override that requires the original
+/// statement stream to survive until PipelinePlanning.
+bool HasExplicitSchedule(const Stmt &stmt);
 
 /// Check whether a layout annotation on a shared buffer is compatible with
 /// TMA. TMA supports identity (linear) layouts and the three standard

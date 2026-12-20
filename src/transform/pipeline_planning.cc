@@ -1,7 +1,7 @@
 #include "support/check.h"
 #include <algorithm>
 #include <deque>
-#include <map>
+#include <limits>
 #include <numeric>
 #include <tvm/arith/analyzer.h>
 #include <tvm/ir/cast.h>
@@ -10,6 +10,7 @@
 #include <tvm/target/target.h>
 #include <tvm/tirx/builtin.h>
 #include <tvm/tirx/op.h>
+#include <tvm/tirx/op_attr_types.h>
 #include <tvm/tirx/stmt.h>
 #include <tvm/tirx/stmt_functor.h>
 #include <tvm/tirx/transform.h>
@@ -507,7 +508,7 @@ public:
     return conditional;
   }
 
-  bool IsAsyncProducerCandidate(const PipelineStageInfo &pinfo) const {
+  static bool IsAsyncProducerCandidate(const PipelineStageInfo &pinfo) {
     if (pinfo.conditional_execution || pinfo.has_non_cp_async_copy) {
       return false;
     }
@@ -877,7 +878,7 @@ public:
                      });
 
     int next_async_group_id = 0;
-    std::map<std::pair<int, int>, int> implicit_group_ids;
+    const PipelineStageInfo *previous = nullptr;
     for (int stmt_idx : stmt_indices_by_order) {
       const auto &pinfo = pipeline_stage_infos[stmt_idx];
       if (!IsAsyncProducerCandidate(pinfo)) {
@@ -894,14 +895,16 @@ public:
                       })) {
         continue;
       }
-      auto key =
-          std::make_pair(pinfo.stage, pinfo.direct_copy_last_use_stmt_index);
-      auto [it, inserted] =
-          implicit_group_ids.emplace(key, next_async_group_id);
-      if (inserted) {
+      // The injector emits a commit for each contiguous run. A custom order
+      // can separate copies with the same consumer by an unrelated operation.
+      if (!previous || previous->order + 1 != pinfo.order ||
+          previous->stage != pinfo.stage ||
+          previous->direct_copy_last_use_stmt_index !=
+              pinfo.direct_copy_last_use_stmt_index) {
         ++next_async_group_id;
       }
-      async_group_ids[stmt_idx] = it->second;
+      async_group_ids[stmt_idx] = next_async_group_id - 1;
+      previous = &pinfo;
     }
 
     if (next_async_group_id == 0) {
@@ -1092,6 +1095,86 @@ private:
                                                                  analysis);
   }
 
+  void CheckAndFinalizeOverrides(std::vector<PipelineStageInfo> &infos,
+                                 const Array<Stmt> &stmts) const {
+    // Buffer regions do not model waits, commits, or other opaque effects.
+    // Ordinary tile operators declare their own accesses. Explicit async
+    // copies also advance a user-managed synchronization protocol.
+    static const auto builders = Op::GetAttrMap<OpBuilderFunc>("TLOpBuilder");
+    static const auto effects =
+        Op::GetAttrMap<TCallEffectKind>("TCallEffectKind");
+    std::vector<bool> ordered(infos.size());
+    int async_stage = std::numeric_limits<int>::max();
+    for (size_t i = 0; i < infos.size(); ++i) {
+      PostOrderVisit(stmts[i], [&](const ObjectRef &node) {
+        const auto *call = node.as<CallNode>();
+        if (!call || ordered[i]) {
+          return;
+        }
+        auto op = call->op.as<Op>();
+        if (!op) {
+          ordered[i] = true;
+        } else if (builders.count(op.value())) {
+          ordered[i] = op.value()->name == "tl.tileop.async_copy" ||
+                       op.value()->name == "tl.tileop.tma_copy";
+        } else {
+          ordered[i] = !effects.count(op.value()) ||
+                       effects[op.value()]->value >=
+                           static_cast<int>(CallEffectKind::kUpdateState);
+        }
+      });
+      if (!ordered[i] &&
+          PipelineStageAnalyzer::IsAsyncProducerCandidate(infos[i])) {
+        async_stage = std::min(async_stage, infos[i].stage);
+      }
+    }
+    auto overlaps = [&](const Array<BufferRegion> &lhs,
+                        const Array<BufferRegion> &rhs) {
+      for (const BufferRegion &a : lhs) {
+        for (const BufferRegion &b : rhs) {
+          if (PipelineRegionsMayConflict(a, b, thread_domains_)) {
+            return true;
+          }
+        }
+      }
+      return false;
+    };
+    for (size_t i = 0; i < infos.size(); ++i) {
+      auto &a = infos[i];
+      bool share_barrier = a.stage == 0;
+      for (size_t j = i + 1; j < infos.size(); ++j) {
+        const auto &b = infos[j];
+        if (a.IsTmaCopy() && b.stage == 0 && overlaps(a.writes, b.reads)) {
+          share_barrier = false;
+        }
+        if (a.stage < b.stage || (a.stage == b.stage && a.order < b.order)) {
+          continue;
+        }
+        ICHECK(!ordered[i] && !ordered[j])
+            << "tl.pipeline_stage or tl.pipeline_order moves a statement "
+               "across synchronization or an opaque effect at statements "
+            << i << " and " << j;
+        ICHECK(!overlaps(a.writes, b.reads) && !overlaps(a.reads, b.writes) &&
+               !overlaps(a.writes, b.writes))
+            << "tl.pipeline_stage or tl.pipeline_order reverses a buffer "
+               "dependency between statements "
+            << i << " and " << j;
+      }
+      // The shared pipeline barrier waits at the beginning of the first
+      // nonzero stage. Otherwise let this TMA op emit its own arrive/wait.
+      if (a.IsTmaCopy() && !share_barrier) {
+        a.tma_copy = false;
+        a.has_non_cp_async_copy = true;
+      }
+      // The injector computes wait counts for one producer stage per
+      // consumer. Keep copies in later stages at their requested position
+      // and let their ordinary lowering handle commit and wait locally.
+      if (ordered[i] || a.stage != async_stage) {
+        a.has_non_cp_async_copy = true;
+      }
+    }
+  }
+
   Stmt VisitStmt_(const ForNode *loop) final {
     // The frontend marker only distinguishes an unspecified T.Pipelined
     // depth from a serial loop until scheduling defaults have been applied.
@@ -1212,16 +1295,112 @@ private:
     // replacing it with their direct consumer.
     AnalyzeCopyLastUse(&pipeline_stage_infos);
 
-    // Follow scalar use-def and buffer RAW edges in one backward worklist.
-    // This reaches mixed chains such as buffer store -> Bind -> copy and keeps
-    // every transitive producer in the same first-stage scheduling group.
-    if (!PropagateProducersForCopy(&pipeline_stage_infos)) {
+    // The statement count is only known after flattening and removing
+    // declarations and replayable scalar binds.
+    auto read_override = [&](const char *key, const char *option) {
+      Array<Integer> values;
+      if (auto value = loop->annotations.Get(key)) {
+        values = Downcast<Array<Integer>>(value.value());
+        ICHECK_EQ(values.size(), pipeline_stage_infos.size())
+            << option << " for loop " << loop->loop_var << " expects "
+            << pipeline_stage_infos.size() << " scheduled statements, got "
+            << values.size();
+      }
+      return values;
+    };
+    auto stages_override =
+        read_override(attr::kPipelineStageOverride, "tl.pipeline_stage");
+    auto order_override =
+        read_override(attr::kPipelineOrderOverride, "tl.pipeline_order");
+    if (!stages_override.empty()) {
+      for (auto &info : pipeline_stage_infos) {
+        int64_t stage = stages_override[info.original_stmt_index].IntValue();
+        ICHECK(stage >= 0 && stage < num_stages) << "Invalid tl.pipeline_stage";
+        info.stage = static_cast<int>(stage);
+        info.order = info.original_stmt_index;
+      }
+    } else if (!PropagateProducersForCopy(&pipeline_stage_infos)) {
+      ICHECK(order_override.empty())
+          << "tl.pipeline_order cannot be applied to a loop with dependent "
+             "TMA producers";
       For sequential = GetRef<For>(loop);
       sequential.CopyOnWrite()->annotations.erase("num_stages");
       return StmtExprMutator::VisitStmt_(sequential.get());
+    } else {
+      InferStageAndOrder(pipeline_stage_infos, num_stages);
     }
+    if (!order_override.empty()) {
+      std::vector<bool> seen(order_override.size());
+      int first_producer = static_cast<int>(order_override.size());
+      int last_consumer = -1;
+      for (auto &info : pipeline_stage_infos) {
+        Integer rank = order_override[info.original_stmt_index];
+        int64_t order = rank.IntValue();
+        ICHECK(!rank->dtype.is_bool() && order >= 0 &&
+               static_cast<size_t>(order) < seen.size() && !seen[order])
+            << "tl.pipeline_order must be a zero-based permutation";
+        seen[order] = true;
+        info.order = static_cast<int>(order);
+        if (info.stage == 0) {
+          first_producer = std::min(first_producer, info.order);
+        } else if (info.stage == num_stages) {
+          last_consumer = std::max(last_consumer, info.order);
+        }
+      }
+      // Inferred schedules can reuse a slot by consuming before issuing
+      // the next copy. Reversing that order needs one more barrier slot.
+      if (first_producer < last_consumer) {
+        ICHECK_LT(num_stages, std::numeric_limits<int>::max());
+        ++num_stages;
+      }
+    }
+    if (!stages_override.empty() || !order_override.empty()) {
+      // Prologue and epilogue must not overlap on a short static loop.
+      if (const int64_t *extent = as_const_int(loop->extent)) {
+        for (const auto &info : pipeline_stage_infos) {
+          ICHECK_LE(info.stage, *extent)
+              << "Pipeline stage exceeds the loop extent for "
+              << loop->loop_var;
+        }
+      }
+      CheckAndFinalizeOverrides(pipeline_stage_infos, analysis.scheduled_stmts);
+    }
+    ValidateScalarDependencies(pipeline_stage_infos);
 
-    // Making stages and orders
+    Map<String, Any> annotations = loop->annotations;
+    annotations.erase("num_stages");
+    annotations.erase(attr::kPipelineStageOverride);
+    annotations.erase(attr::kPipelineOrderOverride);
+    // The injector intentionally skips single-stage loops. Apply their order
+    // here, keeping declarations and replayable binds in lexical scope.
+    if (!order_override.empty() &&
+        std::all_of(pipeline_stage_infos.begin(), pipeline_stage_infos.end(),
+                    [&](const PipelineStageInfo &info) {
+                      return info.stage == pipeline_stage_infos.front().stage;
+                    })) {
+      for (const auto &info : pipeline_stage_infos) {
+        size_t src = info.original_stmt_index;
+        size_t dst = info.order;
+        ICHECK_EQ(analysis.scheduled_indices[src] - src,
+                  analysis.scheduled_indices[dst] - dst)
+            << "tl.pipeline_order cannot move a single-stage statement "
+               "across a declaration or replayable scalar bind";
+        flat_stmts.Set(analysis.scheduled_indices[dst],
+                       analysis.scheduled_stmts[src]);
+      }
+      For reordered = GetRef<For>(loop);
+      auto *node = reordered.CopyOnWrite();
+      node->annotations = std::move(annotations);
+      node->body = MakePipelineBody(flat_stmts);
+      return reordered;
+    }
+    return EmitSchedule(GetRef<For>(loop), num_stages, std::move(annotations),
+                        analysis, flat_stmts, pipeline_stage_infos);
+  }
+
+  static void
+  InferStageAndOrder(std::vector<PipelineStageInfo> &pipeline_stage_infos,
+                     int num_stages) {
     int order_idx = 0;
     // Stage 1. Create pipeline stages and assign order
     for (auto &pinfo : pipeline_stage_infos) {
@@ -1284,16 +1463,12 @@ private:
           pinfo.stage--;
       }
     }
+  }
 
-    ValidateScalarDependencies(pipeline_stage_infos);
-
-    // Finally, make the pipeline annotation
-    Map<String, Any> annotations;
-    for (const auto &[key, value] : loop->annotations) {
-      if (key != "num_stages") {
-        annotations.Set(key, value);
-      }
-    }
+  Stmt EmitSchedule(
+      const For &loop, int num_stages, Map<String, Any> annotations,
+      const ScheduledStmtAnalysis &analysis, const Array<Stmt> &flat_stmts,
+      const std::vector<PipelineStageInfo> &pipeline_stage_infos) const {
     // Preserve the original TileLang pipelining depth for downstream scheduling
     // (e.g. generated async-copy wait placement). We intentionally do NOT
     // keep the legacy key "num_stages" here because multiple downstream passes

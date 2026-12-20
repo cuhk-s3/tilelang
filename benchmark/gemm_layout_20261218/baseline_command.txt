@@ -1,4 +1,0 @@
-Loading tilelang libs from dev root: /tmp/tmp.5ZOrxTAMiz/build
-2026-12-18 13:21:11  [TileLang:tilelang.jit.kernel:INFO] (kernel.py:142): TileLang begins to compile kernel `matmul` with `out_idx=[-1]`
-2026-12-18 13:21:14  [TileLang:tilelang.jit.kernel:INFO] (kernel.py:150): TileLang completes to compile kernel `matmul`
-tilelang Latency: 0.03508502362204703ms

@@ -11,16 +11,16 @@ from typing import Any
 KERNEL_VALUES: dict[str, int | bool | str | None] = {
     # Warp specialization and copy pipelining
     "disable_warp_specialized": False,
-    "enable_auto_warp_specialization": None,
+    "enable_auto_warp_specialization": "role_based",
     "use_async_copy": True,
     "layout_cost_model": None,
     "enable_async_copy": True,
     # Matrix and memory instruction lowering
-    "disable_wgmma": False,
+    "disable_wgmma": True,
     "disable_vectorize": False,
-    "disable_vectorize_256": False,
-    "enable_lower_ldgstg": True,
-    "enable_lower_ldgstg_predicated": False,
+    "disable_vectorize_256": True,
+    "enable_lower_ldgstg": False,
+    "enable_lower_ldgstg_predicated": True,
     # Reduction planning
     "enable_fp32x2_reduction": True,
     "reducer_force_baseline": False,
@@ -29,10 +29,10 @@ KERNEL_VALUES: dict[str, int | bool | str | None] = {
     "disable_shared_memory_reuse": False,
     # The active pass implementation defaults this to False. Leave it
     # unspecified here so its behavior remains authoritative.
-    "merge_static_smem": None,
+    "merge_static_smem": False,
     "storage_rewrite_detect_inplace": False,
     # Loop and index lowering
-    "disable_loop_unswitching": False,
+    "disable_loop_unswitching": True,
     "loop_unswitching_allow_non_trivial_else": False,
     "config_index_bitwidth": 32,
     # Synchronization and memory safety

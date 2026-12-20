@@ -9,26 +9,27 @@ from typing import Any
 
 # Edit these values to set PTXAS defaults. None leaves the option unspecified.
 # Per-kernel pass configs override these values. Explicit compiler flags win.
+# Keep tuning overrides opt-in so untuned kernels use the toolchain defaults.
 PTXAS_VALUES: dict[str, int | bool | str | None] = {
-    "register-usage-level": 8,
-    "allow-expensive-optimizations": True,
-    "def-load-cache": "lu",
-    "def-store-cache": "cg",
-    "force-load-cache": "cg",
-    "force-store-cache": "cs",
-    "opt-level": 1,
-    "maxrregcount": 205,
+    "register-usage-level": None,
+    "allow-expensive-optimizations": None,
+    "def-load-cache": None,
+    "def-store-cache": None,
+    "force-load-cache": None,
+    "force-store-cache": None,
+    "opt-level": None,
+    "maxrregcount": None,
     # Undocumented register-allocation option. Support depends on PTXAS version.
-    "regAllocOptLevel": 1,
-    "minnctapersm": 11,
-    "fmad": True,
-    "disable-optimizer-constants": True,
-    "optimize-float-atomics": False,
-    "dont-merge-basicblocks": True,
-    "return-at-end": False,
+    "regAllocOptLevel": None,
+    "minnctapersm": None,
+    "fmad": None,
+    "disable-optimizer-constants": None,
+    "optimize-float-atomics": None,
+    "dont-merge-basicblocks": None,
+    "return-at-end": None,
     # Levels are "0", "min", "mid", and "max", depending on CUDA version.
     # Leave opt-level unspecified when enabling fast compilation.
-    "Ofast-compile": "mid",
+    "Ofast-compile": None,
 }
 
 # PassConfigKey is a StrEnum. Its string values also work with the normalized

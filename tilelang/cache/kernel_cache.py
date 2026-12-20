@@ -394,7 +394,7 @@ class KernelCache:
         target_host = backend_context.target_host
         execution_backend = backend_context.execution_backend.name
 
-        if not env.is_cache_enabled() or pass_configs.get("tl.layout_dump_dir"):
+        if not env.is_cache_enabled():
             if verbose:
                 self.logger.info("Cache is disabled; compiling kernel without caching.")
             return JITKernel(
@@ -487,8 +487,6 @@ class KernelCache:
             compile_flags=compile_flags,
             toolchain=backend_context.toolchain_stamp(pass_configs),
         )
-        if pass_configs.get("tl.layout_dump_dir"):
-            return key, None
         if verbose:
             self.logger.info(f"Generated cache key: {key} for kernel {get_prim_func_name(func, '<unknown>')}")
         with self._lock:
@@ -543,7 +541,7 @@ class KernelCache:
         if not self.supports_disk_cache:
             raise ValueError(f'Execution backend "{backend_context.execution_backend.name}" does not support disk caching')
         cache_path = self._get_write_cache_path(key)
-        if not pass_configs.get("tl.layout_dump_dir") and os.path.isfile(os.path.join(cache_path, self.manifest_path)):
+        if os.path.isfile(os.path.join(cache_path, self.manifest_path)):
             return cache_path
 
         target = backend_context.target
