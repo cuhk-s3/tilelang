@@ -304,7 +304,6 @@ def normalize_pass_configs(pass_configs: dict[str | PassConfigKey, Any] | None) 
     """Canonicalize known pass-config keys, apply environment-variable
     defaults, and emit compatibility warnings."""
     from tilelang.env import env, parse_int_level
-    from tilelang.cuda.compile_options.kernel import get_kernel_options
     from tilelang.cuda.compile_options.schedule import SCHEDULE_OPTIONS, get_schedule_options
     from tilelang.cuda.compile_options.tir import get_tir_options
 
@@ -320,13 +319,8 @@ def normalize_pass_configs(pass_configs: dict[str | PassConfigKey, Any] | None) 
             warnings.warn(_DEPRECATED_PASS_CONFIG_MESSAGES[normalized_key], DeprecationWarning, stacklevel=3)
             warned_keys.add(normalized_key)
 
-    # Merge partial tl.UnrollLoop overrides before lowering and cache lookup.
+    # Merge scalar TIR defaults and partial tl.UnrollLoop overrides before lowering and cache lookup.
     normalized.update(get_tir_options(normalized))
-
-    # Inject compiler-wide defaults for options that affect generated kernel
-    # code. Explicit pass_configs values take precedence, and None-valued
-    # defaults leave the existing pass or environment default in effect.
-    normalized.update(get_kernel_options(normalized))
 
     # Scheduling defaults must participate in cache identity as well as lowering.
     # None-valued entries are unspecified, including during repeated normalization.

@@ -10,10 +10,10 @@ from typing import Any
 # Python after editing this file so the module and compilation caches are fresh.
 SCHEDULE_VALUES: dict[str, int | str | Sequence[int] | None] = {
     # Software pipeline
-    "num_stages": 1,
+    "num_stages": None,
     "coalesced_width": None,  # Infer each width unless the kernel specifies one.
-    "prefer_instruction": "cp_async",
-    "gemm_warp_policy": 1,
+    "prefer_instruction": None,
+    "gemm_warp_policy": None,
     "pipeline_stage": None,
     "pipeline_order": None,
     "tile_grouping": None,  # Q tiles per CTA sharing each K/V load in forward attention. None or 1 disables grouping.

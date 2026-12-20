@@ -7,29 +7,43 @@ from typing import Any
 
 # Edit these values to set the compiler-wide TIR defaults. None leaves the
 # option unspecified. Per-kernel pass configs override individual values.
-TIR_VALUES: dict[str, int | bool | None] = {
+TIR_VALUES: dict[str, int | bool | str | None] = {
     # tl.UnrollLoop
-    "auto_max_step": 512,
-    "auto_max_depth": 1,
-    "auto_max_extent": 4,
-    "explicit_unroll": True,
-    "unroll_local_access": False,
+    "auto_max_step": None,
+    "auto_max_depth": None,
+    "auto_max_extent": None,
+    "explicit_unroll": None,
+    "unroll_local_access": None,
+    # Scalar pass configs
+    "layout_cost_model": None,
+    "enable_async_copy": None,
+    "disable_vectorize": None,
+    "enable_lower_ldgstg": None,
+    "disable_loop_unswitching": None,
 }
 
-TIR_OPTIONS = {"tl.UnrollLoop": tuple(TIR_VALUES)}
+TIR_OPTIONS: dict[str, str | tuple[str, ...]] = {
+    "tl.UnrollLoop": ("auto_max_step", "auto_max_depth", "auto_max_extent", "explicit_unroll", "unroll_local_access"),
+    "tl.layout_cost_model": "layout_cost_model",
+    "tl.enable_async_copy": "enable_async_copy",
+    "tirx.disable_vectorize": "disable_vectorize",
+    "tl.enable_lower_ldgstg": "enable_lower_ldgstg",
+    "tl.disable_loop_unswitching": "disable_loop_unswitching",
+}
 
 
 def get_tir_options(pass_configs: Mapping[str, Any] | None = None) -> dict[str, Any]:
-    """Return managed TIR pass configs with configured values over defaults.
-
-    This helper is used by pass-config normalization before a compiler
-    ``PassContext`` is created. Keeping the defaults here means changing one
-    value in this module changes every normal compilation entry point, while
-    explicit per-kernel values continue to take precedence.
-    """
+    """Merge scalar and nested TIR defaults with per-kernel overrides."""
     cfg = pass_configs or {}
-    options = {}
+    options: dict[str, Any] = {}
     for key, names in TIR_OPTIONS.items():
+        if isinstance(names, str):
+            value = cfg.get(key, TIR_VALUES[names])
+            if value is not None:
+                # PassContext represents both Bool and Integer values as IntImm.
+                options[key] = bool(value) if getattr(value, "dtype", None) == "bool" else getattr(value, "value", value)
+            continue
+
         overrides = cfg.get(key, {})
         if overrides is None:
             continue

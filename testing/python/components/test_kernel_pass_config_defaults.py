@@ -1,34 +1,45 @@
 import pytest
 
 from tilelang import tvm
-
-from tilelang.cuda.compile_options.kernel import KERNEL_OPTIONS, KERNEL_VALUES
 from tilelang.cuda.compile_options.schedule import SCHEDULE_VALUES, get_schedule_options
+from tilelang.cuda.compile_options.tir import TIR_VALUES, get_tir_options
 from tilelang.transform.pass_config import normalize_pass_configs
 
 
 def test_kernel_pass_config_defaults_reach_pass_context(monkeypatch):
-    key = "tl.enable_lower_ldgstg"
-    monkeypatch.setitem(KERNEL_VALUES, "enable_lower_ldgstg", True)
+    monkeypatch.setitem(TIR_VALUES, "layout_cost_model", "io-aware")
+    monkeypatch.setitem(TIR_VALUES, "enable_async_copy", False)
+    monkeypatch.setitem(TIR_VALUES, "disable_vectorize", True)
+    monkeypatch.setitem(TIR_VALUES, "enable_lower_ldgstg", True)
+    monkeypatch.setitem(TIR_VALUES, "disable_loop_unswitching", False)
+    monkeypatch.setitem(TIR_VALUES, "auto_max_step", 64)
 
     normalized = normalize_pass_configs(None)
-    assert normalized[key] is True
-    managed_keys = {key for key, name in KERNEL_OPTIONS.items() if KERNEL_VALUES[name] is not None}
-    assert managed_keys <= normalized.keys()
+    assert normalized["tl.layout_cost_model"] == "io-aware"
+    assert normalized["tl.enable_async_copy"] is False
+    assert normalized["tirx.disable_vectorize"] is True
+    assert normalized["tl.enable_lower_ldgstg"] is True
+    assert normalized["tl.disable_loop_unswitching"] is False
+    assert normalized["tl.UnrollLoop"]["auto_max_step"] == 64
 
-    with tvm.transform.PassContext(config=normalized):
-        active_config = tvm.transform.PassContext.current().config
-        assert managed_keys <= active_config.keys()
-        assert bool(active_config[key]) is True
+    with tvm.transform.PassContext(config=normalized) as ctx:
+        assert normalized.keys() <= ctx.config.keys()
+        options = get_tir_options(ctx.config)
+        assert options["tl.enable_lower_ldgstg"] is True
+        assert options["tl.UnrollLoop"]["auto_max_step"] == 64
 
 
 def test_explicit_kernel_pass_config_overrides_managed_default(monkeypatch):
     key = "tl.enable_lower_ldgstg"
-    monkeypatch.setitem(KERNEL_VALUES, "enable_lower_ldgstg", True)
+    monkeypatch.setitem(TIR_VALUES, "enable_lower_ldgstg", True)
+    monkeypatch.setitem(TIR_VALUES, "auto_max_step", 64)
+    monkeypatch.setitem(TIR_VALUES, "auto_max_depth", 2)
 
-    normalized = normalize_pass_configs({key: False})
+    normalized = normalize_pass_configs({key: False, "tl.UnrollLoop": {"auto_max_depth": 1}})
 
     assert normalized[key] is False
+    assert normalized["tl.UnrollLoop"]["auto_max_step"] == 64
+    assert normalized["tl.UnrollLoop"]["auto_max_depth"] == 1
 
 
 def test_layout_selection_uses_compiler_defaults(monkeypatch):
