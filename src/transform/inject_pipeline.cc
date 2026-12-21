@@ -31,6 +31,8 @@
 #include "common/bind_utils.h"
 #include "common/mbarrier.h"
 #include "common/pipeline_utils.h"
+#include "cuda/target_utils.h"
+#include "cuda/transform/buffer_versions.h"
 #include "layout/layout.h"
 #include "op/builtin.h"
 #include "op/copy.h"
@@ -1241,6 +1243,10 @@ public:
       }
       int num_versions = ComputeBufferVersions(buffer, it->second);
       if (num_versions > 1) {
+        if (IsSharedBuffer(buffer) && target_.defined() &&
+            TargetIsCuda(target_.value())) {
+          num_versions = CudaBufferVersions(num_versions);
+        }
         buffer_remap_.Set(buffer, RewriteAllocBuffer(buffer, num_versions));
       }
     }

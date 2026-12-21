@@ -5,6 +5,10 @@
 
 #include "builtin.h"
 
+#include <map>
+#include <string>
+
+#include <tvm/ffi/extra/stl.h>
 #include <tvm/ir/transform.h>
 
 #include "op/builtin_registry.h"
@@ -28,7 +32,6 @@ TVM_REGISTER_PASS_CONFIG_OPTION(kPtxasForceLoadCache, ffi::String);
 TVM_REGISTER_PASS_CONFIG_OPTION(kPtxasForceStoreCache, ffi::String);
 TVM_REGISTER_PASS_CONFIG_OPTION(kPtxasOptLevel, Integer);
 TVM_REGISTER_PASS_CONFIG_OPTION(kPtxasMaxRRegCount, Integer);
-TVM_REGISTER_PASS_CONFIG_OPTION(kPtxasMinNCtaPerSM, Integer);
 TVM_REGISTER_PASS_CONFIG_OPTION(kPtxasOptimizeFloatAtomics, Bool);
 TVM_REGISTER_PASS_CONFIG_OPTION(kEnableLowerLDGSTG, Bool);
 
@@ -40,6 +43,17 @@ TVM_REGISTER_PASS_CONFIG_OPTION(kSchedulePipelineStage, ffi::Array<Integer>);
 TVM_REGISTER_PASS_CONFIG_OPTION(kSchedulePipelineOrder, ffi::Array<Integer>);
 TVM_REGISTER_PASS_CONFIG_OPTION(kScheduleTileGrouping, Integer);
 TVM_REGISTER_PASS_CONFIG_OPTION(kScheduleSynchronization, ffi::String);
+TVM_REGISTER_PASS_CONFIG_OPTION(kScheduleLoopInterchange, Bool);
+TVM_REGISTER_PASS_CONFIG_OPTION(kScheduleHoistInvariantLoad, Bool);
+TVM_REGISTER_PASS_CONFIG_OPTION(kScheduleReusePredicate, Bool);
+TVM_REGISTER_PASS_CONFIG_OPTION(kScheduleEpilogueFusion, Bool);
+TVM_REGISTER_PASS_CONFIG_OPTION(kScheduleLoopFusion, Bool);
+TVM_REGISTER_PASS_CONFIG_OPTION(kScheduleReductionFusion, Bool);
+TVM_REGISTER_PASS_CONFIG_OPTION(kScheduleBufferVersions, Integer);
+// PassContext treats maps for ObjectRef options as reflected constructor
+// arguments. Use the STL converter to validate and retain a plain FFI map.
+using CachePolicies = std::map<std::string, std::string>;
+TVM_REGISTER_PASS_CONFIG_OPTION(kSchedulePerBufferCachePolicy, CachePolicies);
 
 DataType CuTensorMapType() { return DataType::UInt(8, 128); }
 

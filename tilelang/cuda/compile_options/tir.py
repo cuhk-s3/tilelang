@@ -9,17 +9,17 @@ from typing import Any
 # option unspecified. Per-kernel pass configs override individual values.
 TIR_VALUES: dict[str, int | bool | str | None] = {
     # tl.UnrollLoop
-    "auto_max_step": None,
-    "auto_max_depth": None,
-    "auto_max_extent": None,
-    "explicit_unroll": None,
-    "unroll_local_access": None,
+    "auto_max_step": 32,
+    "auto_max_depth": 8,
+    "auto_max_extent": 21,
+    "explicit_unroll": True,
+    "unroll_local_access": False,
     # Scalar pass configs
-    "layout_cost_model": None,
-    "enable_async_copy": None,
-    "disable_vectorize": None,
-    "enable_lower_ldgstg": None,
-    "disable_loop_unswitching": None,
+    "layout_cost_model": "register-count",
+    "enable_async_copy": True,
+    "disable_vectorize": False,
+    "enable_lower_ldgstg": False,
+    "disable_loop_unswitching": False,
 }
 
 TIR_OPTIONS: dict[str, str | tuple[str, ...]] = {

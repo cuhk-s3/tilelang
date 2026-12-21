@@ -17,6 +17,170 @@ def _apply(func, config):
         return tilelang.cuda.transform.ApplyScheduleConfig()(mod)["main"]
 
 
+def _optimize_loops(func, **config):
+    mod = tvm.IRModule.from_expr(func.with_attr("global_symbol", "main"))
+    with tvm.transform.PassContext(config={f"tl.{name}": value for name, value in config.items()}):
+        return tilelang.cuda.transform.OptimizeScheduleLoops()(mod)["main"]
+
+
+def test_loop_interchange_preserves_element_coordinates():
+    @T.prim_func
+    def kernel(A: T.Tensor((4, 8), T.float32), B: T.Tensor((4, 8), T.float32)):
+        for i in T.serial(8):
+            for j in T.serial(4):
+                B[j, i] = A[j, i] + 1
+
+    inner, outer = collect_nodes(_optimize_loops(kernel, loop_interchange=True), tvm.tirx.For)
+    assert (int(outer.extent), int(inner.extent)) == (4, 8)
+    (store,) = collect_nodes(inner, tvm.tirx.BufferStore)
+    assert store.indices[0].same_as(outer.loop_var) and store.indices[1].same_as(inner.loop_var)
+    assert [int(loop.extent) for loop in collect_nodes(kernel, tvm.tirx.For)] == [4, 8]
+
+
+def test_hoist_only_unconditional_read_only_loads():
+    @T.prim_func
+    def kernel(A: T.Tensor((8,), T.float32), B: T.Tensor((8,), T.float32)):
+        for i in T.serial(8):
+            B[i] = A[0] * A[i] + A[0]
+        for j in T.serial(8):
+            B[j] = B[0] + 1
+        for k in T.serial(8):
+            if k > 0:
+                B[k] = A[1]
+
+    transformed = _optimize_loops(kernel, hoist_invariant_load=True)
+    (binding,) = collect_nodes(transformed, tvm.tirx.Bind)
+    assert binding.value.buffer.name == "A" and int(binding.value.indices[0]) == 0
+    first, second, guarded = collect_nodes(transformed, tvm.tirx.For)
+    (varying,) = collect_nodes(first, tvm.tirx.BufferLoad)
+    assert varying.indices[0].same_as(first.loop_var)
+    assert collect_nodes(second, tvm.tirx.BufferLoad)[0].buffer.name == "B"
+    assert collect_nodes(guarded, tvm.tirx.BufferLoad)[0].buffer.name == "A"
+
+
+def test_independent_and_pointwise_fusion_are_separate():
+    @T.prim_func
+    def kernel(A: T.Tensor((8,), T.float32), B: T.Tensor((8,), T.float32), C: T.Tensor((8,), T.float32)):
+        for i in T.serial(8):
+            B[i] = A[i] + 1
+        for j in T.serial(8):
+            C[j] = A[j] * 2
+        for k in T.serial(8):
+            C[k] = T.max(C[k], 0.0)
+
+    for fusion, epilogue, counts in [(False, False, [1, 1, 1]), (True, False, [2, 1]), (False, True, [1, 2]), (True, True, [3])]:
+        func = _optimize_loops(kernel, loop_fusion=fusion, epilogue_fusion=epilogue)
+        loops = collect_nodes(func, tvm.tirx.For)
+        assert [len(collect_nodes(loop, tvm.tirx.BufferStore)) for loop in loops] == counts
+        for loop in loops:
+            for store in collect_nodes(loop, tvm.tirx.BufferStore):
+                assert store.indices[0].same_as(loop.loop_var)
+
+
+def test_fusion_preserves_cross_iteration_dependency():
+    @T.prim_func
+    def kernel(A: T.Tensor((8,), T.float32), B: T.Tensor((8,), T.float32)):
+        for i in T.serial(8):
+            B[i] = A[i] + 1
+        for j in T.serial(8):
+            A[j] = B[7 - j]
+
+    transformed = _optimize_loops(kernel, loop_fusion=True, epilogue_fusion=True)
+    assert len(collect_nodes(transformed, tvm.tirx.For)) == 2
+
+
+def test_loop_interchange_preserves_dependent_bounds_and_aliases():
+    @T.prim_func
+    def triangular(A: T.Tensor((8, 8), T.float32)):
+        for i in T.serial(8):
+            for j in T.serial(i + 1):
+                A[j, i] = 1.0
+
+    @T.prim_func
+    def aliased(A: T.Tensor((8, 8), T.float32), B: T.Tensor((8, 8), T.float32)):
+        for i in T.serial(8):
+            for j in T.serial(8):
+                B[j, i] = A[i, j]
+
+    for func in (triangular, aliased.with_attr("tl.non_restrict_params", [buf.data for buf in aliased.buffer_map.values()])):
+        transformed = _optimize_loops(func, loop_interchange=True)
+        tvm.ir.assert_structural_equal(transformed.body, func.body)
+
+
+def test_reuse_predicate_binds_repeated_mask():
+    @T.prim_func
+    def kernel(A: T.Tensor((32,), T.float32), B: T.Tensor((32,), T.float32), C: T.Tensor((32,), T.float32)):
+        with T.Kernel(1, threads=32):
+            tx = T.get_thread_binding()
+            B[tx] = T.if_then_else(tx < 17, A[tx], 0.0)
+            C[tx] = T.if_then_else(tx < 17, A[tx] + 1.0, -1.0)
+
+    masks = []
+
+    @tvm.ir.instrument.pass_instrument
+    class CaptureMasks:
+        def run_after_pass(self, mod, info):
+            if info.name == "tirx.CommonSubexprElim":
+                masks.extend(bind for bind in collect_nodes(mod, tvm.tirx.Bind) if bind.value.dtype == "bool")
+
+    with tvm.transform.PassContext(config={"tl.reuse_predicate": True}, instruments=[CaptureMasks()]):
+        tilelang.lower(kernel, target=_TARGET)
+    assert any(isinstance(bind.value, tvm.tirx.LT) and int(bind.value.b) == 17 for bind in masks)
+
+
+def test_reduction_fusion_preserves_initialization_and_update_order():
+    @T.prim_func
+    def kernel(A: T.Tensor((8,), T.float32), B: T.Tensor((2,), T.float32)):
+        total = T.alloc_local((1,), T.float32)
+        squares = T.alloc_local((1,), T.float32)
+        total[0] = 0.0
+        for i in T.serial(8):
+            total[0] += A[i]
+        squares[0] = 0.0
+        for j in T.serial(8):
+            squares[0] += A[j] * A[j]
+        B[0] = total[0]
+        B[1] = squares[0]
+
+    transformed = _optimize_loops(kernel, reduction_fusion=True)
+    (loop,) = collect_nodes(transformed, tvm.tirx.For)
+    assert [s.buffer.name for s in collect_nodes(loop, tvm.tirx.BufferStore)] == ["total", "squares"]
+    stores = collect_nodes(transformed, tvm.tirx.BufferStore)
+    assert [s.buffer.name for s in stores[:4]] == ["total", "squares", "total", "squares"]
+    assert len(collect_nodes(_optimize_loops(kernel, loop_fusion=True), tvm.tirx.For)) == 2
+
+
+def test_fuse_lowered_local_reductions():
+    @T.prim_func
+    def kernel(A: T.Tensor((32, 4, 8), T.float32), B: T.Tensor((32, 4), T.float32)):
+        with T.Kernel(1, threads=32):
+            tx = T.get_thread_binding()
+            values = T.alloc_local((4, 8), T.float32)
+            sums = T.alloc_local((4,), T.float32)
+            peaks = T.alloc_local((4,), T.float32)
+            for i in T.serial(4):
+                for j in T.serial(8):
+                    values[i, j] = A[tx, i, j]
+            T.reduce_sum(values, sums, dim=1)
+            T.reduce_max(values, peaks, dim=1)
+            for k in T.serial(4):
+                B[tx, k] = sums[k] + peaks[k]
+
+    updates = []
+
+    @tvm.ir.instrument.pass_instrument
+    class CaptureReductions:
+        def run_after_pass(self, mod, info):
+            if info.name == "tl.OptimizeScheduleLoops":
+                for loop in collect_nodes(mod, tvm.tirx.For):
+                    if int(loop.extent) == 8:
+                        updates.append([store.buffer.name for store in collect_nodes(loop, tvm.tirx.BufferStore)])
+
+    with tvm.transform.PassContext(config={"tl.reduction_fusion": True}, instruments=[CaptureReductions()]):
+        tilelang.lower(kernel, target=_TARGET)
+    assert ["sums", "peaks"] in updates
+
+
 def _loop_kernel(num_stages=0):
     @T.prim_func
     def kernel(A: T.Tensor((4,), T.float32)):
@@ -120,6 +284,16 @@ def test_injected_pipeline_uses_configured_stages(stages):
     (loop,) = [loop for loop in collect_nodes(mod, tvm.tirx.For) if "tl_pipelined_num_stages" in loop.annotations]
     assert int(loop.annotations["tl_pipelined_num_stages"]) == max(stages) + 1
     assert int(tvm.arith.Analyzer().simplify(loop.extent)) == 4 - max(stages)
+
+
+@pytest.mark.parametrize("minimum,expected", [(1, 2), (3, 3)])
+def test_buffer_versions_respects_liveness(minimum, expected):
+    mod = _plan_pipeline({"tl.pipeline_stage": [0, 0, 1], "tl.buffer_versions": minimum}, inject=True)
+    buffers = {load.buffer.name: load.buffer for load in collect_nodes(mod, tvm.tirx.BufferLoad)}
+    for name in ("S", "U"):
+        assert list(map(int, buffers[name].shape)) == [expected, 128]
+    (loop,) = [loop for loop in collect_nodes(mod, tvm.tirx.For) if "tl_pipelined_num_stages" in loop.annotations]
+    assert int(loop.annotations["tl_pipelined_num_stages"]) == 2
 
 
 @pytest.mark.parametrize("config", [{"tl.num_stages": 0}, {"tl.pipeline_stage": [0, 0, 0]}])
@@ -241,6 +415,19 @@ def test_copy_schedule_override(instruction, expected_indices):
     assert "disable_tma" not in explicit_tma.annotations
 
 
+def test_per_buffer_cache_policy_preserves_explicit_hints():
+    transformed = _apply(_copy_kernel(), {"tl.per_buffer_cache_policy": {"A": "evict_first", "B": "evict_last"}})
+    load, local_read, local_write, store = collect_calls(transformed, op="tl.tileop.copy")
+    assert int(load.annotations["eviction_policy"]) == 1
+    assert int(store.annotations["eviction_policy"]) == 2
+    assert "eviction_policy" not in local_read.annotations
+    assert "eviction_policy" not in local_write.annotations
+    (explicit_async,) = collect_calls(transformed, op="tl.tileop.async_copy")
+    assert "eviction_policy" not in explicit_async.annotations
+    (explicit_tma,) = collect_calls(transformed, op="tl.tileop.tma_copy")
+    assert int(explicit_tma.annotations["eviction_policy"]) == 2
+
+
 def test_parallel_coalesced_width():
     @T.prim_func
     def kernel(A: T.Tensor((32, 32), T.float32)):
@@ -315,7 +502,8 @@ def test_per_copy_tma_hints_survive_schedule_config(disable_tma):
             T.copy(S, B, disable_tma=disable_tma, eviction_policy="evict_last")
 
     target = tvm.target.Target({"kind": "cuda", "arch": "sm_90"})
-    with tvm.transform.PassContext(config={"tl.prefer_instruction": "cp_async"}):
+    config = {"tl.prefer_instruction": "cp_async", "tl.per_buffer_cache_policy": {"B": "evict_first"}}
+    with tvm.transform.PassContext(config=config):
         source = tilelang.lower(kernel, target=target).kernel_source
     if disable_tma:
         assert "tl::tma_store" not in source

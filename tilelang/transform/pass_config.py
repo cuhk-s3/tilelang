@@ -56,6 +56,14 @@ class PassConfigKey(StrEnum):
     TL_TILE_GROUPING = "tl.tile_grouping"
     TL_SYNCHRONIZATION = "tl.synchronization"
     TL_BUFFER_REUSE = "tl.buffer_reuse"
+    TL_LOOP_INTERCHANGE = "tl.loop_interchange"
+    TL_HOIST_INVARIANT_LOAD = "tl.hoist_invariant_load"
+    TL_REUSE_PREDICATE = "tl.reuse_predicate"
+    TL_EPILOGUE_FUSION = "tl.epilogue_fusion"
+    TL_LOOP_FUSION = "tl.loop_fusion"
+    TL_REDUCTION_FUSION = "tl.reduction_fusion"
+    TL_BUFFER_VERSIONS = "tl.buffer_versions"
+    TL_PER_BUFFER_CACHE_POLICY = "tl.per_buffer_cache_policy"
 
     TL_ENABLE_FAST_MATH = "tl.enable_fast_math"
     """
@@ -85,13 +93,6 @@ class PassConfigKey(StrEnum):
 
     TL_PTXAS_MAXRREGCOUNT = "tl.ptxas_maxrregcount"
     """Request a per-thread register limit, overriding launch bounds where supported."""
-
-    TL_PTXAS_MINNCTAPERSM = "tl.ptxas_minnctapersm"
-    """Request a minimum number of thread blocks per SM through PTXAS.
-
-    Prefer T.annotate_min_blocks_per_sm for launch bounds. Leave maxrregcount
-    unspecified when using this option, since PTXAS otherwise ignores it.
-    """
 
     TL_PTXAS_OPTIMIZE_FLOAT_ATOMICS = "tl.ptxas_optimize_float_atomics"
     """Enable PTXAS optimizations for floating-point atomics.

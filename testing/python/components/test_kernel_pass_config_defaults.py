@@ -1,7 +1,7 @@
 import pytest
 
 from tilelang import tvm
-from tilelang.cuda.compile_options.schedule import SCHEDULE_VALUES, get_schedule_options
+from tilelang.cuda.compile_options.schedule import SCHEDULE_VALUES, get_schedule_options, schedule_cache_token
 from tilelang.cuda.compile_options.tir import TIR_VALUES, get_tir_options
 from tilelang.transform.pass_config import normalize_pass_configs
 
@@ -84,10 +84,18 @@ def test_schedule_choices_round_trip_through_pass_context(monkeypatch):
         "tile_grouping": 8,
         "synchronization": "conservative",
         "buffer_reuse": "off",
+        "loop_interchange": True,
+        "hoist_invariant_load": True,
+        "reuse_predicate": True,
+        "epilogue_fusion": True,
+        "loop_fusion": True,
+        "reduction_fusion": False,
+        "buffer_versions": 3,
+        "per_buffer_cache_policy": {"A": "evict_first", "B": "evict_last"},
     }
     for key, value in defaults.items():
         monkeypatch.setitem(SCHEDULE_VALUES, key, value)
-    normalized = normalize_pass_configs({"tl.buffer_reuse": "standard"})
+    normalized = normalize_pass_configs({"tl.buffer_reuse": "standard", "tl.loop_fusion": False})
     with tvm.transform.PassContext(config=normalized) as ctx:
         options = get_schedule_options(ctx.config)
         assert options == get_schedule_options(normalized)
@@ -96,6 +104,23 @@ def test_schedule_choices_round_trip_through_pass_context(monkeypatch):
         assert options["tl.tile_grouping"] == 8
         assert options["tl.synchronization"] == "conservative"
         assert options["tl.buffer_reuse"] == "standard"
+        assert options["tl.loop_fusion"] is False
+        assert options["tl.hoist_invariant_load"] is True
+        assert options["tl.buffer_versions"] == 3
+        assert options["tl.per_buffer_cache_policy"] == defaults["per_buffer_cache_policy"]
+
+
+def test_cache_policy_snapshot(monkeypatch):
+    policies = {"A": "evict_first", "B": "evict_last"}
+    monkeypatch.setitem(SCHEDULE_VALUES, "per_buffer_cache_policy", policies)
+    normalized = normalize_pass_configs(None)
+    token = schedule_cache_token()
+    cache = {token: "original"}
+    assert cache[schedule_cache_token({"tl.per_buffer_cache_policy": dict(reversed(policies.items()))})] == "original"
+    policies["A"] = "evict_normal"
+    assert schedule_cache_token() not in cache
+    assert schedule_cache_token(normalized) == token
+    assert normalize_pass_configs({"tl.per_buffer_cache_policy": {}})["tl.per_buffer_cache_policy"] == {}
 
 
 @pytest.mark.parametrize(
@@ -111,6 +136,18 @@ def test_schedule_choices_round_trip_through_pass_context(monkeypatch):
         {"tl.tile_grouping": True},
         {"tl.synchronization": "unknown"},
         {"tl.buffer_reuse": "unknown"},
+        {"tl.loop_interchange": 1},
+        {"tl.hoist_invariant_load": "on"},
+        {"tl.reuse_predicate": "false"},
+        {"tl.epilogue_fusion": []},
+        {"tl.loop_fusion": 0},
+        {"tl.reduction_fusion": 1.0},
+        {"tl.buffer_versions": 0},
+        {"tl.buffer_versions": True},
+        {"tl.buffer_versions": 2**31},
+        {"tl.per_buffer_cache_policy": "evict_first"},
+        {"tl.per_buffer_cache_policy": {" ": "evict_first"}},
+        {"tl.per_buffer_cache_policy": {"A": "unknown"}},
     ],
 )
 def test_invalid_schedule_choices(config):

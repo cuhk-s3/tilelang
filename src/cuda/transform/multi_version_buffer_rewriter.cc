@@ -19,6 +19,7 @@
 #include <vector>
 
 #include "cuda/op/builtin.h"
+#include "cuda/transform/buffer_versions.h"
 #include "layout/layout.h"
 #include "multi_version_buffer_rewriter.h"
 #include "op/builtin.h"
@@ -710,7 +711,7 @@ private:
       return for_node;
     }
 
-    int num_stages = num_stages_anno.value()->value;
+    int num_stages = CudaBufferVersions(num_stages_anno.value()->value);
     EnsureVersionedBuffers(SelectVersionedBuffers(op->body, num_stages),
                            num_stages);
 
@@ -738,7 +739,12 @@ private:
     // the initial-phase offset of each mbarrier_wait_parity expression.
     pipeline_loop_var_ = op->loop_var;
     pipeline_loop_min_ = op->min;
-    auto for_node = StmtExprMutator::VisitStmt_(op);
+    For for_node = Downcast<For>(StmtExprMutator::VisitStmt_(op));
+    // ProducerConsumerWS uses num_stages for barrier slots, parity and
+    // conditional phase counters. They must rotate with the data buffers.
+    if (num_stages != num_stages_anno.value()->value) {
+      for_node.CopyOnWrite()->annotations.Set("num_stages", Integer(num_stages));
+    }
     version_index_ = old_version_index;
     parity_cycle_ = old_parity_cycle;
     pipeline_loop_var_ = old_pipeline_loop_var;

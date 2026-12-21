@@ -13,6 +13,11 @@ def ApplyScheduleConfig():
     return _ffi_api.ApplyScheduleConfig()  # type: ignore
 
 
+def OptimizeScheduleLoops():
+    """Apply optional loop scheduling after tile lowering and before buffer flattening."""
+    return _ffi_api.OptimizeScheduleLoops()  # type: ignore
+
+
 def AutoWarpSpecialization():
     """Derive a role-based warp-specialization schedule for eligible kernels.
 
@@ -187,6 +192,7 @@ def PersistThreadblock():
 __all__ = [
     "TileGrouping",
     "ApplyScheduleConfig",
+    "OptimizeScheduleLoops",
     "AnnotateDeviceBoundTmaCopies",
     "AutoWarpSpecialization",
     "AnnotateWarpGroupRegAlloc",

@@ -9,20 +9,27 @@ from typing import Any
 
 # Edit these values to set PTXAS defaults. None leaves the option unspecified.
 # Per-kernel pass configs override these values. Explicit compiler flags win.
-# Keep tuning overrides opt-in so untuned kernels use the toolchain defaults.
 PTXAS_VALUES: dict[str, int | bool | str | None] = {
-    "register-usage-level": None,
-    "def-load-cache": None,
-    "def-store-cache": None,
-    "force-load-cache": None,
-    "force-store-cache": None,
-    "opt-level": None,
-    "maxrregcount": None,
-    "minnctapersm": None,
-    "optimize-float-atomics": None,
+    "register-usage-level": 0,
+    "def-load-cache": "ca",
+    "def-store-cache": "cg",
+    "force-load-cache": "cg",
+    "force-store-cache": "cs",
+    "opt-level": 3,
+    "maxrregcount": 252,
+    "optimize-float-atomics": True,
 }
 
-PTXAS_OPTIONS = {f"tl.ptxas_{name.replace('-', '_')}": name for name in PTXAS_VALUES}
+PTXAS_OPTIONS = {
+    "tl.ptxas_register_usage_level": "register-usage-level",
+    "tl.ptxas_def_load_cache": "def-load-cache",
+    "tl.ptxas_def_store_cache": "def-store-cache",
+    "tl.ptxas_force_load_cache": "force-load-cache",
+    "tl.ptxas_force_store_cache": "force-store-cache",
+    "tl.ptxas_opt_level": "opt-level",
+    "tl.ptxas_maxrregcount": "maxrregcount",
+    "tl.ptxas_optimize_float_atomics": "optimize-float-atomics",
+}
 
 _SHORT_NAMES = {
     "regUsageLevel": "register-usage-level",
@@ -85,8 +92,6 @@ def get_ptxas_options(
         del values[name]
 
     active = explicit.union(values)
-    if "minnctapersm" in values and "maxrregcount" in active:
-        warnings.warn("--minnctapersm is ignored when --maxrregcount is set. Leave maxrregcount unspecified to use it.", stacklevel=2)
     for access in ("load", "store"):
         default, force = f"def-{access}-cache", f"force-{access}-cache"
         if default in active and force in active and (default in values or force in values):
@@ -94,7 +99,7 @@ def get_ptxas_options(
 
     options = []
     for name, value in values.items():
-        if name in ("maxrregcount", "minnctapersm") and "override-directive-values" not in explicit:
+        if name == "maxrregcount" and "override-directive-values" not in explicit:
             # TileLang emits __launch_bounds__, which can supersede these options.
             if cuda_version is not None and cuda_version >= (12, 4):
                 if "--override-directive-values" not in options:

@@ -54,6 +54,20 @@ public:
         prefer_instruction_(ctx->GetConfig<String>(kSchedulePreferInstruction)),
         stages_(ctx->GetConfig<Array<Integer>>(kSchedulePipelineStage)),
         orders_(ctx->GetConfig<Array<Integer>>(kSchedulePipelineOrder)) {
+    if (auto policies =
+            ctx->GetConfig<Map<String, String>>(kSchedulePerBufferCachePolicy)) {
+      for (const auto &[name, policy] : policies.value()) {
+        ICHECK(!name.empty() && (policy == "evict_normal" ||
+                                 policy == "evict_first" ||
+                                 policy == "evict_last"))
+            << kSchedulePerBufferCachePolicy << " expects a buffer name and "
+            << "evict_normal, evict_first or evict_last, got " << name << "="
+            << policy;
+        cache_policies_.Set(name, Integer(policy == "evict_first" ? 1
+                                         : policy == "evict_last" ? 2
+                                                                  : 0));
+      }
+    }
     if (prefer_instruction_.has_value()) {
       const String &instruction = prefer_instruction_.value();
       ICHECK(instruction == "sync" || instruction == "cp_async" ||
@@ -190,7 +204,10 @@ private:
       annotations.Set("coalesced_width", coalesced_width_.value());
     }
     // Explicit async APIs own their synchronization and instruction family.
-    if (ordinary_copy && prefer_instruction_.has_value()) {
+    bool set_policy = !cache_policies_.empty() &&
+                      !annotations.count("eviction_policy") &&
+                      !call->op.same_as(Op::Get("tl.tileop.async_copy"));
+    if ((ordinary_copy && prefer_instruction_.has_value()) || set_policy) {
       TileOperator tile_op = ParseOperator(call);
       const auto *copy = tile_op.as<CopyNode>();
       ICHECK(copy != nullptr);
@@ -198,9 +215,17 @@ private:
           IsGlobalBuffer(copy->src) && IsSharedBuffer(copy->dst);
       bool shared_to_global =
           IsSharedBuffer(copy->src) && IsGlobalBuffer(copy->dst);
-      const String &instruction = prefer_instruction_.value();
-      if (global_to_shared || (shared_to_global && instruction != "cp_async")) {
-        annotations.Set("prefer_instruction", StringImm(instruction));
+      if (ordinary_copy && prefer_instruction_.has_value()) {
+        const String &instruction = prefer_instruction_.value();
+        if (global_to_shared || (shared_to_global && instruction != "cp_async")) {
+          annotations.Set("prefer_instruction", StringImm(instruction));
+        }
+      }
+      if (set_policy && (global_to_shared || shared_to_global)) {
+        const Buffer &global = global_to_shared ? copy->src : copy->dst;
+        if (auto policy = cache_policies_.Get(global->name)) {
+          annotations.Set("eviction_policy", policy.value());
+        }
       }
     }
     call.CopyOnWrite()->annotations = std::move(annotations);
@@ -213,6 +238,7 @@ private:
   Optional<String> prefer_instruction_;
   Optional<Array<Integer>> stages_;
   Optional<Array<Integer>> orders_;
+  Map<String, Integer> cache_policies_;
   bool manual_ws_ = false;
   int parallel_depth_ = 0;
 };

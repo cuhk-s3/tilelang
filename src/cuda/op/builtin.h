@@ -46,7 +46,6 @@ static constexpr const char *kPtxasForceStoreCache =
     "tl.ptxas_force_store_cache";
 static constexpr const char *kPtxasOptLevel = "tl.ptxas_opt_level";
 static constexpr const char *kPtxasMaxRRegCount = "tl.ptxas_maxrregcount";
-static constexpr const char *kPtxasMinNCtaPerSM = "tl.ptxas_minnctapersm";
 static constexpr const char *kPtxasOptimizeFloatAtomics =
     "tl.ptxas_optimize_float_atomics";
 static constexpr const char *kEnableLowerLDGSTG = "tl.enable_lower_ldgstg";
@@ -61,6 +60,16 @@ static constexpr const char *kSchedulePipelineStage = "tl.pipeline_stage";
 static constexpr const char *kSchedulePipelineOrder = "tl.pipeline_order";
 static constexpr const char *kScheduleTileGrouping = "tl.tile_grouping";
 static constexpr const char *kScheduleSynchronization = "tl.synchronization";
+static constexpr const char *kScheduleLoopInterchange = "tl.loop_interchange";
+static constexpr const char *kScheduleHoistInvariantLoad =
+    "tl.hoist_invariant_load";
+static constexpr const char *kScheduleReusePredicate = "tl.reuse_predicate";
+static constexpr const char *kScheduleEpilogueFusion = "tl.epilogue_fusion";
+static constexpr const char *kScheduleLoopFusion = "tl.loop_fusion";
+static constexpr const char *kScheduleReductionFusion = "tl.reduction_fusion";
+static constexpr const char *kScheduleBufferVersions = "tl.buffer_versions";
+static constexpr const char *kSchedulePerBufferCachePolicy =
+    "tl.per_buffer_cache_policy";
 
 // fast math related op
 // __exp(x) - fast exponential

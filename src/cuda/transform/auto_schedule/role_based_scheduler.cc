@@ -54,6 +54,7 @@
 #include "./memory_detector.h"
 #include "cuda/op/builtin.h"
 #include "cuda/target_utils.h"
+#include "cuda/transform/buffer_versions.h"
 #include "cuda/transform/ws_analysis.h"
 #include "op/copy.h"
 #include "op/operator.h"
@@ -932,8 +933,11 @@ private:
     }
     if (annotated)
       pipeline->depth = static_cast<int>(*annotated);
-    else if (!loop_carried)
+    else if (!loop_carried) {
       pipeline->depth = ScopeStages(pipeline->scope->loop);
+      if (IsSharedBuffer(pipeline->allocation))
+        pipeline->depth = CudaBufferVersions(pipeline->depth);
+    }
     // Under versioning, a guard-skipped write would expose the slot from
     // `depth` iterations ago instead of the previous value.
     if (guarded_writer && pipeline->depth > 1) {

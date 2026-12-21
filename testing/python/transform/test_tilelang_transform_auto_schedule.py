@@ -119,10 +119,13 @@ def test_tma_load_pipeline():
 
 
 @tilelang.testing.requires_cuda
-def test_num_stages_sets_pipeline_depth():
-    mod, schedule = _schedule(_pipelined_load_kernel(num_stages=3))
+@pytest.mark.parametrize("minimum,expected", [(None, 3), (2, 3), (4, 4)])
+def test_num_stages_sets_pipeline_depth(minimum, expected):
+    config = {} if minimum is None else {"tl.buffer_versions": minimum}
+    with tvm.transform.PassContext(config=config):
+        mod, schedule = _schedule(_pipelined_load_kernel(num_stages=3))
     bufs = _alloc_buffers(mod)
-    tvm.ir.assert_structural_equal(schedule.pipelines[0], T.WSPipeline("S", [bufs["S"]], depth=3))
+    tvm.ir.assert_structural_equal(schedule.pipelines[0], T.WSPipeline("S", [bufs["S"]], depth=expected))
     assert len(schedule.pipelines) == 1
 
 
@@ -1444,7 +1447,8 @@ def test_annotated_ws_pipeline_depth_overrides_num_stages():
                 T.copy(S, F)
                 T.copy(F, B[k, 0, 0])
 
-    mod, schedule = _schedule(kernel)
+    with tvm.transform.PassContext(config={"tl.buffer_versions": 4}):
+        mod, schedule = _schedule(kernel)
     assert schedule is not None
     bufs = _alloc_buffers(mod)
     tvm.ir.assert_structural_equal(schedule.pipelines[0], T.WSPipeline("S", [bufs["S"]], depth=3))

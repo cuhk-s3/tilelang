@@ -19,6 +19,7 @@ from tilelang.contrib.nvcc import (
     have_pdl,
     have_tma,
 )
+from tilelang.cuda.compile_options.schedule import LOOP_REWRITE_OPTIONS
 
 
 def allow_warp_specialized(target: Target) -> bool:
@@ -208,6 +209,10 @@ def CUDAPassPipelineBody(mod: IRModule, target: Target) -> IRModule:
     mod = tilelang.transform.HoistGlobalBufferAllocations()(mod)
     mod = tilelang.transform.LowerOpaqueBlock()(mod)
     mod = tilelang.transform.Simplify()(mod)
+    # Scalar loops still have their multidimensional indices here. Run after
+    # memory guards are explicit and before flattening and vectorization.
+    if any(pass_ctx.config.get(key, False) for key in LOOP_REWRITE_OPTIONS):
+        mod = tilelang.cuda.transform.OptimizeScheduleLoops()(mod)
     mod = tirx.transform.NarrowDataType(32)(mod)
     mod = tilelang.transform.FlattenBuffer()(mod)
     # ConfigIndexBitwidth must be applied after FlattenBuffer
@@ -269,6 +274,10 @@ def CUDAPassPipelineBody(mod: IRModule, target: Target) -> IRModule:
     mod = tilelang.cuda.transform.InjectTcgen05Fence()(mod)
 
     mod = tilelang.transform.MergeIfStmt()(mod)
+    if pass_ctx.config.get(tilelang.PassConfigKey.TL_REUSE_PREDICATE, False):
+        # Share pure masks and their index expressions after synchronization
+        # analysis has finished inspecting the original predicates.
+        mod = tirx.transform.CommonSubexprElim()(mod)
 
     if allow_warp_specialized(target=target):
         mod = tilelang.cuda.transform.AnnotateWarpGroupRegAlloc()(mod)
