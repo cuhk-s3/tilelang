@@ -7,28 +7,18 @@ from typing import Any
 
 # Edit these values to set the compiler-wide TIR defaults. None leaves the
 # option unspecified. Per-kernel pass configs override individual values.
-TIR_VALUES: dict[str, int | bool | str | None] = {
-    # tl.UnrollLoop
-    "auto_max_step": 32,
-    "auto_max_depth": 8,
-    "auto_max_extent": 21,
-    "explicit_unroll": True,
-    "unroll_local_access": False,
-    # Scalar pass configs
-    "layout_cost_model": "register-count",
-    "enable_async_copy": True,
-    "disable_vectorize": False,
-    "enable_lower_ldgstg": False,
-    "disable_loop_unswitching": False,
+TIR_VALUES = {
+    "auto_max_step": 2048,
+    "auto_max_extent": 1,
+    "unroll_local_access": 0,
+    "layout_cost_model": "io-aware",
+    "enable_async_copy": False,
 }
 
 TIR_OPTIONS: dict[str, str | tuple[str, ...]] = {
-    "tl.UnrollLoop": ("auto_max_step", "auto_max_depth", "auto_max_extent", "explicit_unroll", "unroll_local_access"),
+    "tl.UnrollLoop": ("auto_max_step", "auto_max_extent", "unroll_local_access"),
     "tl.layout_cost_model": "layout_cost_model",
     "tl.enable_async_copy": "enable_async_copy",
-    "tirx.disable_vectorize": "disable_vectorize",
-    "tl.enable_lower_ldgstg": "enable_lower_ldgstg",
-    "tl.disable_loop_unswitching": "disable_loop_unswitching",
 }
 
 

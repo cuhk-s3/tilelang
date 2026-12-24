@@ -76,12 +76,6 @@ class PassConfigKey(StrEnum):
     TL_PTXAS_REGISTER_USAGE_LEVEL = "tl.ptxas_register_usage_level"
     """Control how aggressively PTXAS uses registers for optimizations (0 to 10)."""
 
-    TL_PTXAS_DEF_LOAD_CACHE = "tl.ptxas_def_load_cache"
-    """Set the default cache modifier for global and generic loads."""
-
-    TL_PTXAS_DEF_STORE_CACHE = "tl.ptxas_def_store_cache"
-    """Set the default cache modifier for global and generic stores."""
-
     TL_PTXAS_FORCE_LOAD_CACHE = "tl.ptxas_force_load_cache"
     """Force the cache modifier for global and generic loads."""
 
@@ -93,12 +87,6 @@ class PassConfigKey(StrEnum):
 
     TL_PTXAS_MAXRREGCOUNT = "tl.ptxas_maxrregcount"
     """Request a per-thread register limit, overriding launch bounds where supported."""
-
-    TL_PTXAS_OPTIMIZE_FLOAT_ATOMICS = "tl.ptxas_optimize_float_atomics"
-    """Enable PTXAS optimizations for floating-point atomics.
-
-    Validate floating-point results when enabling this option.
-    """
 
     TL_CUDA_COMPILER = "tl.cuda_compiler"
     """CUDA device compiler for the TVM-FFI execution backend: "nvcc" or "nvrtc".
@@ -193,11 +181,6 @@ class PassConfigKey(StrEnum):
     Default: True
     """
 
-    TL_ENABLE_LOWER_LDGSTG = "tl.enable_lower_ldgstg"
-    """Enable non-predicated LDG/STG lowering for global memory access.
-    When enabled, converts Ramp-based global buffer load/store to ldg/stg intrinsics.
-    Default: False"""
-
     TL_ENABLE_VECTORIZE_PLANNER_VERBOSE = "tl.enable_vectorize_planner_verbose"
     """Enable verbose output for vectorize planner. When enabled, prints detailed
     information about each buffer's inferred vector size and which buffer determines
@@ -206,9 +189,6 @@ class PassConfigKey(StrEnum):
 
     TL_DEBUG_MERGE_SHARED_MEMORY_ALLOCATIONS = "tl.debug_merge_shared_memory_allocations"
     """Enable debug information for merge shared memory allocations. Default: False"""
-
-    TL_DISABLE_LOOP_UNSWITCHING = "tl.disable_loop_unswitching"
-    """Disable loop unswitching optimization. Default: False"""
 
     TL_CPU_PARALLEL = "tl.cpu_parallel"
     """Enable OpenMP parallelization of grid loops for CPU targets.
@@ -260,9 +240,6 @@ class PassConfigKey(StrEnum):
 
     TIR_DISABLE_STORAGE_REWRITE = "tirx.disable_storage_rewrite"
     """Disable storage rewrite optimization. Default: False"""
-
-    TIR_DISABLE_VECTORIZE = "tirx.disable_vectorize"
-    """Disable vectorization optimization. Default: False"""
 
     TIR_ENABLE_DEBUG = "tirx.enable_debug"
     """Enable debug information in generated code. Default: False"""

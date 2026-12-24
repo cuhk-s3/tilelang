@@ -137,9 +137,9 @@ struct Reduce {
     //    PragmaUnrollLoop (LoopPramaUnroller, loop_partition.cc)
     //    only retags the outermost kSerial For it meets and returns without
     //    recursing into the body, so the inner kSerial reduce loop above is
-    //    left untouched. Under the default UnrollLoopConfig
-    //    (explicit_unroll=false) this is a no-op (no loop body replication);
-    //    the tag is an intent marker consistent with other CPU ops.
+    //    left untouched. Without an explicit per-loop unroll annotation,
+    //    the tag preserves the loop body and marks unrolling intent,
+    //    consistent with other CPU ops.
     Stmt body = SeqStmt::Flatten(stmts);
     for (int i = dst_dim - 1; i >= 0; --i) {
       body = For(dst_vars[i], 0, op.dst->shape[i], ForKind::kSerial, body,

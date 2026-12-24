@@ -173,7 +173,7 @@ def run_tilelang_grouped_gemm(batch_sizes_list, K, M, block_M, block_N, block_K,
                 threads,
             )
         )
-        print(f"Latency: {latency} ms")
+        print(f"Kernel latency: {latency:.4f} ms")
         print(f"TFlops: {batch_sum * K * M * 2 / latency * 1e-9} TFlops")
 
 
@@ -187,11 +187,11 @@ def test_grouped_gemm():
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser()
-    parser.add_argument("--batch_sizes", type=str, default="64, 128", help="comma-separated batch sizes")
+    parser.add_argument("--batch_sizes", type=str, default="256,512,1024,2048", help="comma-separated batch sizes")
     parser.add_argument("--K", type=int, default=8192, help="reduce dim")
     parser.add_argument("--M", type=int, default=8192, help="output dim")
     parser.add_argument("--trans_b", action="store_true", help="transpose B")
-    parser.add_argument("--profile", action="store_true", help="profile")
+    parser.add_argument("--profile", action=argparse.BooleanOptionalAction, default=True, help="profile")
     args = parser.parse_args()
 
     batch_sizes_list = [int(x) for x in args.batch_sizes.split(",")]

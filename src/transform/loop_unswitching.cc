@@ -643,11 +643,6 @@ using namespace tirx::transform;
 
 tvm::transform::Pass LoopUnswitching() {
   auto pass_func = [](PrimFunc f, const IRModule &m, const PassContext &ctx) {
-    bool disable_loop_unswitching =
-        ctx->GetConfig<Bool>(kDisableLoopUnswitching, Bool(false)).value();
-    if (disable_loop_unswitching) {
-      return f;
-    }
     f.CopyOnWrite()->body = ApplyLoopUnswitching(f->body);
     return f;
   };

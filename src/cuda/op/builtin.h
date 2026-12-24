@@ -39,16 +39,11 @@ static constexpr const char *kHasTMA = "tl.has_tma";
 static constexpr const char *kDisableTMALower = "tl.disable_tma_lower";
 static constexpr const char *kPtxasRegisterUsageLevel =
     "tl.ptxas_register_usage_level";
-static constexpr const char *kPtxasDefLoadCache = "tl.ptxas_def_load_cache";
-static constexpr const char *kPtxasDefStoreCache = "tl.ptxas_def_store_cache";
 static constexpr const char *kPtxasForceLoadCache = "tl.ptxas_force_load_cache";
 static constexpr const char *kPtxasForceStoreCache =
     "tl.ptxas_force_store_cache";
 static constexpr const char *kPtxasOptLevel = "tl.ptxas_opt_level";
 static constexpr const char *kPtxasMaxRRegCount = "tl.ptxas_maxrregcount";
-static constexpr const char *kPtxasOptimizeFloatAtomics =
-    "tl.ptxas_optimize_float_atomics";
-static constexpr const char *kEnableLowerLDGSTG = "tl.enable_lower_ldgstg";
 
 // CUDA scheduling options in tilelang.cuda.compile_options.schedule.
 static constexpr const char *kScheduleNumStages = "tl.num_stages";

@@ -121,3 +121,4 @@ def run_regression_perf(argv=None):
 
 if __name__ == "__main__":
     main()
+    print(f"Convolution kernel time (CUPTI): {run_regression_perf():.6f} ms")

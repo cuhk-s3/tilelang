@@ -21,13 +21,6 @@ def _env_data_race_check_enabled() -> bool:
     return value.strip().lower() in {"1", "true", "yes", "on"}
 
 
-def allow_vectorize(pass_ctx: PassContext | None = None) -> bool:
-    if pass_ctx is None:
-        pass_ctx = tilelang.transform.get_pass_context()
-    disable_vectorize = pass_ctx.config.get("tirx.disable_vectorize", False)
-    return not disable_vectorize
-
-
 def allow_global_thread_synchronization(pass_ctx: PassContext | None = None) -> bool:
     if pass_ctx is None:
         pass_ctx = tilelang.transform.get_pass_context()

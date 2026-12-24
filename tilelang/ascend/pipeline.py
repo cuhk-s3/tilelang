@@ -8,7 +8,6 @@ from tilelang.backend.pass_pipeline import PassPipeline
 from tilelang.backend.pass_pipeline.pipeline_utils import (
     LayoutVisual,
     allow_global_thread_synchronization,
-    allow_vectorize,
     get_buffer_reuse,
     should_enable_race_check,
 )
@@ -158,7 +157,7 @@ def AscendPassPipelineBody(mod: IRModule, target: Target) -> IRModule:
     mod = tilelang.transform.FlattenBuffer()(mod)
     mod = tilelang.transform.ConfigIndexBitwidth()(mod)
     mod = tirx.transform.Simplify()(mod)
-    mod = tilelang.transform.VectorizeLoop(enable_vectorize=allow_vectorize(pass_ctx=pass_ctx))(mod)
+    mod = tilelang.transform.VectorizeLoop()(mod)
 
     # Retype packed 4-bit float (float4_e2m1fn) storage into the 1-byte
     # packed-pair form (float4_e2m1fnx2) and halve fp4 offsets/indices, so

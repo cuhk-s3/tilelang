@@ -140,9 +140,9 @@ inline Stmt LowerAtomicRMW(const AtomicOpBaseNode &op, AtomicCombine combine,
       dst_indices);
 
   // kSerial loops wrapped with PragmaUnrollLoop, matching the fill.cc /
-  // reduce.cc CPU op convention (transpose.cc does not use it); under the
-  // default UnrollLoopConfig (explicit_unroll=false) the tag is a no-op
-  // marker.
+  // reduce.cc CPU op convention (transpose.cc does not use it). Without
+  // an explicit per-loop unroll annotation, the tag preserves the loop
+  // body and marks unrolling intent.
   for (int i = static_cast<int>(loop_vars.size()) - 1; i >= 0; --i) {
     body = For(loop_vars[i], 0, loop_extents[i], ForKind::kSerial, body,
                std::nullopt);

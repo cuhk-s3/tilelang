@@ -27,9 +27,7 @@ using namespace ffi;
 struct UnrollLoopConfigNode
     : public AttrsNodeReflAdapter<UnrollLoopConfigNode> {
   int auto_max_step;
-  int auto_max_depth;
   int auto_max_extent;
-  int explicit_unroll;
   int unroll_local_access;
 
   static void RegisterReflection() {
@@ -39,17 +37,9 @@ struct UnrollLoopConfigNode
                 "Threshold of number of steps in the loop to be automatically "
                 "unrolled",
                 refl::DefaultValue(0))
-        .def_ro("auto_max_depth", &UnrollLoopConfigNode::auto_max_depth,
-                "The maximum nested level of loops that can be automatically "
-                "unrolled.",
-                refl::DefaultValue(8))
         .def_ro("auto_max_extent", &UnrollLoopConfigNode::auto_max_extent,
                 "The maximum extent` of loop that will be unrolled.",
                 refl::DefaultValue(0))
-        .def_ro(
-            "explicit_unroll", &UnrollLoopConfigNode::explicit_unroll,
-            "Whether to explicitly unroll the loop instead of setting a pragma",
-            refl::DefaultValue(false))
         .def_ro(
             "unroll_local_access", &UnrollLoopConfigNode::unroll_local_access,
             "Whether to always unroll local access", refl::DefaultValue(false));
@@ -165,11 +155,9 @@ private:
 
 class LoopUnroller : public StmtExprMutator {
 public:
-  explicit LoopUnroller(int auto_max_step, int auto_max_depth,
-                        int auto_max_extent, bool explicit_unroll,
+  explicit LoopUnroller(int auto_max_step, int auto_max_extent,
                         bool unroll_local_access)
-      : auto_max_step_(auto_max_step), auto_max_depth_(auto_max_depth),
-        auto_max_extent_(auto_max_extent), explicit_unroll_(explicit_unroll),
+      : auto_max_step_(auto_max_step), auto_max_extent_(auto_max_extent),
         unroll_local_access_(unroll_local_access) {}
 
   Stmt VisitStmt_(const AttrStmtNode *op) final {
@@ -210,9 +198,8 @@ public:
     }
 
     // condition for auto unroll
-    bool auto_unroll =
-        (op->kind == ForKind::kSerial && value >= 0 &&
-         normal_loop_depth_ == 0 && unroll_depth_ <= auto_max_depth_);
+    bool auto_unroll = op->kind == ForKind::kSerial && value >= 0 &&
+                       normal_loop_depth_ == 0;
 
     auto_unroll = auto_unroll && (value * step_count_ <= auto_max_step_ ||
                                   value <= auto_max_extent_);
@@ -234,7 +221,6 @@ public:
 
     if (auto_unroll) {
       step_count_ *= value;
-      unroll_depth_ += 1;
     } else {
       normal_loop_depth_ += 1;
     }
@@ -294,15 +280,12 @@ public:
   Stmt VisitStmt_(const SeqStmtNode *op) final {
     auto fmutate = [this](const Stmt &s) {
       int step_count = step_count_;
-      int unroll_depth = unroll_depth_;
       int normal_loop_depth = normal_loop_depth_;
       step_count_ = 0;
-      unroll_depth_ = 0;
       normal_loop_depth_ = 0;
       Stmt ret = this->VisitStmt(s);
       step_count_ += step_count;
       normal_loop_depth_ = std::max(normal_loop_depth, normal_loop_depth_);
-      unroll_depth_ = std::max(unroll_depth_, unroll_depth);
       return ret;
     };
     return StmtExprMutator::VisitSeqStmt_(op, false, fmutate);
@@ -376,17 +359,15 @@ private:
 
   // maximum number of step to perform auto unroll.
   int auto_max_step_;
-  int auto_max_depth_;
   // max extent of loop to auto unroll
   // this does not count the total steps, only count the number of loops
   int auto_max_extent_;
-  bool explicit_unroll_;
+  // Whether the enclosing pragma requests full loop expansion.
+  bool explicit_unroll_{false};
   // Whether to unroll loops to local access.
   bool unroll_local_access_{false};
   // Number of normal loops in scope
   int normal_loop_depth_{0};
-  // number of unrolled cases in current scope.
-  int unroll_depth_{0};
   // Number of total steps unrolled
   int step_count_{0};
   // set of indices touched during visit local memory
@@ -396,8 +377,7 @@ private:
 };
 
 Stmt UnrollLoop(Stmt stmt, UnrollLoopConfig cfg) {
-  Stmt ret = LoopUnroller(cfg->auto_max_step, cfg->auto_max_depth,
-                          cfg->auto_max_extent, cfg->explicit_unroll,
+  Stmt ret = LoopUnroller(cfg->auto_max_step, cfg->auto_max_extent,
                           cfg->unroll_local_access)(stmt);
   if (!ret.same_as(stmt)) {
     return ConvertSSA(ret);

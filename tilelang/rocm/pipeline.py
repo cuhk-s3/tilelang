@@ -6,7 +6,6 @@ from tvm.target import Target
 import tilelang
 from tilelang.backend.pass_pipeline.pipeline_utils import (
     LayoutVisual,
-    allow_vectorize,
     get_buffer_reuse,
     should_enable_race_check,
 )
@@ -64,7 +63,7 @@ def ROCMPassPipelineBody(mod: IRModule, target: Target) -> IRModule:
     mod = tilelang.transform.FlattenBuffer()(mod)
     mod = tilelang.transform.ConfigIndexBitwidth()(mod)
     mod = tirx.transform.Simplify()(mod)
-    mod = tilelang.transform.VectorizeLoop(enable_vectorize=allow_vectorize(pass_ctx=pass_ctx))(mod)
+    mod = tilelang.transform.VectorizeLoop()(mod)
     mod = tilelang.transform.StorageRewrite()(mod)
     mod = tilelang.transform.LoopUnswitching()(mod)
     mod = tilelang.transform.UnrollLoop()(mod)

@@ -477,10 +477,10 @@ def UnrollLoop():
 
     This pass unrolls loops based on configuration options including:
     - auto_max_step: Threshold of number of steps to be automatically unrolled
-    - auto_max_depth: Maximum nested level of loops that can be automatically unrolled
     - auto_max_extent: Maximum extent of loop that will be unrolled
-    - explicit_unroll: Whether to explicitly unroll instead of setting a pragma
     - unroll_local_access: Whether to always unroll local access
+
+    Full expansion is controlled by per-loop ``pragma_unroll_explicit`` annotations.
 
     Returns
     -------

@@ -26,14 +26,10 @@ TIR_DEFINE_TL_BUILTIN(clamp_symmetric)
 
 TVM_REGISTER_PASS_CONFIG_OPTION(kDisableTMALower, Bool);
 TVM_REGISTER_PASS_CONFIG_OPTION(kPtxasRegisterUsageLevel, Integer);
-TVM_REGISTER_PASS_CONFIG_OPTION(kPtxasDefLoadCache, ffi::String);
-TVM_REGISTER_PASS_CONFIG_OPTION(kPtxasDefStoreCache, ffi::String);
 TVM_REGISTER_PASS_CONFIG_OPTION(kPtxasForceLoadCache, ffi::String);
 TVM_REGISTER_PASS_CONFIG_OPTION(kPtxasForceStoreCache, ffi::String);
 TVM_REGISTER_PASS_CONFIG_OPTION(kPtxasOptLevel, Integer);
 TVM_REGISTER_PASS_CONFIG_OPTION(kPtxasMaxRRegCount, Integer);
-TVM_REGISTER_PASS_CONFIG_OPTION(kPtxasOptimizeFloatAtomics, Bool);
-TVM_REGISTER_PASS_CONFIG_OPTION(kEnableLowerLDGSTG, Bool);
 
 TVM_REGISTER_PASS_CONFIG_OPTION(kScheduleNumStages, Integer);
 TVM_REGISTER_PASS_CONFIG_OPTION(kScheduleCoalescedWidth, Integer);

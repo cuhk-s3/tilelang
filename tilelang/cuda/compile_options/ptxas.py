@@ -9,36 +9,27 @@ from typing import Any
 
 # Edit these values to set PTXAS defaults. None leaves the option unspecified.
 # Per-kernel pass configs override these values. Explicit compiler flags win.
-PTXAS_VALUES: dict[str, int | bool | str | None] = {
-    "register-usage-level": 0,
-    "def-load-cache": "ca",
-    "def-store-cache": "cg",
-    "force-load-cache": "cg",
-    "force-store-cache": "cs",
+PTXAS_VALUES = {
+    "register-usage-level": 10,
+    "force-load-cache": "cs",
+    "force-store-cache": "cg",
     "opt-level": 3,
-    "maxrregcount": 252,
-    "optimize-float-atomics": True,
+    "maxrregcount": 112,
 }
 
 PTXAS_OPTIONS = {
     "tl.ptxas_register_usage_level": "register-usage-level",
-    "tl.ptxas_def_load_cache": "def-load-cache",
-    "tl.ptxas_def_store_cache": "def-store-cache",
     "tl.ptxas_force_load_cache": "force-load-cache",
     "tl.ptxas_force_store_cache": "force-store-cache",
     "tl.ptxas_opt_level": "opt-level",
     "tl.ptxas_maxrregcount": "maxrregcount",
-    "tl.ptxas_optimize_float_atomics": "optimize-float-atomics",
 }
 
 _SHORT_NAMES = {
     "regUsageLevel": "register-usage-level",
-    "dlcm": "def-load-cache",
-    "dscm": "def-store-cache",
     "flcm": "force-load-cache",
     "fscm": "force-store-cache",
     "O": "opt-level",
-    "opt-fp-atomics": "optimize-float-atomics",
 }
 
 
@@ -79,7 +70,7 @@ def get_ptxas_options(
     for key, name in PTXAS_OPTIONS.items():
         value = cfg.get(key, PTXAS_VALUES[name])
         if value is not None:
-            # PassContext can wrap integers and booleans in TVM IntImm nodes.
+            # PassContext can wrap integers in TVM IntImm nodes.
             # Use their scalar values instead of rendering a TIR expression.
             values[name] = getattr(value, "value", value)
     if not values:
@@ -91,12 +82,6 @@ def get_ptxas_options(
         warnings.warn(f"Explicit compiler flags take precedence over the configured value for --{name}.", stacklevel=2)
         del values[name]
 
-    active = explicit.union(values)
-    for access in ("load", "store"):
-        default, force = f"def-{access}-cache", f"force-{access}-cache"
-        if default in active and force in active and (default in values or force in values):
-            warnings.warn(f"--{force} can override --{default}. Both options are preserved.", stacklevel=2)
-
     options = []
     for name, value in values.items():
         if name == "maxrregcount" and "override-directive-values" not in explicit:
@@ -106,14 +91,6 @@ def get_ptxas_options(
                     options.append("--override-directive-values")
             else:
                 warnings.warn(f"--{name} may be ignored for kernels with __launch_bounds__.", stacklevel=2)
-        if name == "optimize-float-atomics":
-            if isinstance(value, str):
-                if value.lower() not in ("true", "false"):
-                    raise ValueError(f"--{name} expects a boolean value, got {value!r}")
-                value = value.lower() == "true"
-            if bool(value):
-                options.append(f"--{name}")
-            continue
         options.append(f"--{name}={value}")
     return options
 

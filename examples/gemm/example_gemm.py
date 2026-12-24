@@ -27,12 +27,12 @@ def matmul(A, B, block_M, block_N, block_K, dtype=T.float16, accum_dtype=T.float
 
 
 def main():
-    kernel = matmul.compile(M=1024, N=1024, K=1024, block_M=128, block_N=128, block_K=32)
+    kernel = matmul.compile(M=4096, N=4096, K=4096, block_M=128, block_N=128, block_K=32)
 
     import torch
 
-    a = torch.randn(1024, 1024).cuda().half()
-    b = torch.randn(1024, 1024).cuda().half()
+    a = torch.randn(4096, 4096).cuda().half()
+    b = torch.randn(4096, 4096).cuda().half()
 
     c = kernel(a, b)
 

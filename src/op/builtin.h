@@ -76,8 +76,6 @@ static constexpr const char *kLayoutChoices = "tl.layout_choices";
 static constexpr const char *kLayoutDumpDir = "tl.layout_dump_dir";
 static constexpr const char *kEnableVectorizePlannerVerbose =
     "tl.enable_vectorize_planner_verbose";
-static constexpr const char *kDisableLoopUnswitching =
-    "tl.disable_loop_unswitching";
 static constexpr const char *kASTPrintEnable = "tl.ast_print_enable";
 static constexpr const char *kLayoutVisualizationEnable =
     "tl.layout_visualization_enable";

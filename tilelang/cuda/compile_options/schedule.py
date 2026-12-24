@@ -11,28 +11,24 @@ from tilelang.instrumentation import PassInstrumentationTool, current_compile_pa
 # Edit these defaults to control CUDA compilation. Explicit pass_configs take
 # precedence. None preserves the kernel's existing scheduling choice. Restart
 # Python after editing this file so the module and compilation caches are fresh.
-SCHEDULE_VALUES: dict[str, bool | int | str | Sequence[int] | Mapping[str, str] | None] = {
-    # Software pipeline
-    "num_stages": 3,
-    "coalesced_width": 8,  # Infer each width unless the kernel specifies one.
-    "prefer_instruction": "cp_async",
-    "gemm_warp_policy": 1,
-    "pipeline_stage": [0, 2, 2, 0, 2, 0, 2, 2, 2, 2, 0, 2, 2, 2, 2, 2, 2],
-    "pipeline_order": [9, 0, 1, 10, 2, 11, 3, 4, 5, 6, 12, 7, 8, 13, 14, 15, 16],
-    "tile_grouping": 1,  # Q tiles per CTA sharing each K/V load in forward attention. None or 1 disables grouping.
-    "synchronization": "auto",
-    "buffer_reuse": "standard",
-    # Optional loop rewrites. True enables a rewrite when its safety checks pass.
-    "loop_interchange": True,  # Put the contiguous store dimension innermost.
-    "hoist_invariant_load": False,  # Load invariant values once before the loop.
-    "reuse_predicate": True,  # Reuse repeated pure conditions.
-    "epilogue_fusion": False,  # Fuse pointwise producer and post-processing loops.
-    "loop_fusion": False,  # Combine independent loops with equal bounds.
-    "reduction_fusion": True,  # Traverse independent reductions together.
-    # Minimum slots for shared buffers already rotated by a pipeline.
-    "buffer_versions": 1,
-    # TMA L2 eviction hints by global buffer name, e.g. {"A": "evict_last", "B": "evict_first"}.
-    "per_buffer_cache_policy": {"Q": "evict_normal", "K": "evict_normal", "V": "evict_normal", "dO": "evict_normal"},
+SCHEDULE_VALUES = {
+    "num_stages": None,
+    "coalesced_width": None,
+    "prefer_instruction": None,
+    "gemm_warp_policy": None,
+    "pipeline_stage": None,
+    "pipeline_order": None,
+    "tile_grouping": None,
+    "synchronization": None,
+    "buffer_reuse": None,
+    "loop_interchange": None,
+    "hoist_invariant_load": None,
+    "reuse_predicate": None,
+    "epilogue_fusion": None,
+    "loop_fusion": None,
+    "reduction_fusion": None,
+    "buffer_versions": None,
+    "per_buffer_cache_policy": None,
 }
 
 SCHEDULE_OPTIONS = {f"tl.{name}": name for name in SCHEDULE_VALUES}
@@ -152,3 +148,41 @@ class _GQAForwardSchedule(PassInstrumentationTool):
 
 
 register_pass_instrumentation_tool("gqa_forward_schedule", _GQAForwardSchedule)
+
+
+class _OnlineSoftmaxSchedule(PassInstrumentationTool):
+    def create_pass_instrument(self):
+        if current_compile_pass_instrumentation().name != "softmax_kernel" or len(SCHEDULE_VALUES["pipeline_stage"] or ()) != 5:
+            return None
+
+        from tvm import tirx
+        from tvm.ir.instrument import pass_instrument
+
+        def adapt_output_loop(loop):
+            if not isinstance(loop.body, tirx.SeqStmt) or len(loop.body.seq) != 3:
+                return None
+            annotations = dict(loop.annotations)
+            for key in ("pipeline_stage", "pipeline_order"):
+                name = f"tl_{key}_override"
+                values = [int(value) for value in annotations.get(name, ())]
+                if values != SCHEDULE_VALUES[key]:
+                    return None
+                projected = values[::2]
+                if key == "pipeline_order":
+                    projected = [sorted(projected).index(rank) for rank in projected]
+                annotations[name] = projected
+            return tirx.For(loop.loop_var, loop.min, loop.extent, loop.kind, loop.body, loop.thread_binding, annotations, loop.step)
+
+        @pass_instrument
+        class AdaptOutputLoop:
+            def run_before_pass(self, mod, info):
+                if info.name == "tl.PipelinePlanning":
+                    for var, func in mod.functions.items():
+                        body = tirx.stmt_functor.ir_transform(func.body, None, adapt_output_loop, ["tirx.For"])
+                        if not body.same_as(func.body):
+                            mod.update_func(var, func.with_body(body))
+
+        return AdaptOutputLoop()
+
+
+register_pass_instrumentation_tool("online_softmax_schedule", _OnlineSoftmaxSchedule)
