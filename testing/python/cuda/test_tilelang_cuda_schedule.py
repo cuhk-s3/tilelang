@@ -1,11 +1,11 @@
-"""CUDA scheduling defaults must affect lowering and preserve explicit APIs."""
+"""CUDA scheduling dials must affect lowering and preserve explicit APIs."""
 
 import pytest
 
 import tilelang
 import tilelang.language as T
 from tilelang import tvm
-from tilelang.cuda.compile_options.schedule import SCHEDULE_VALUES
+from tilelang.cuda.compile_options import merge_dials
 from tilelang.testing.ir import collect_calls, collect_nodes
 
 _TARGET = tvm.target.Target({"kind": "cuda", "arch": "sm_89"})
@@ -185,9 +185,9 @@ def _loop_kernel(num_stages=0):
     @T.prim_func
     def kernel(A: T.Tensor((4,), T.float32)):
         with T.Kernel(1, threads=32):
-            for k in T.Pipelined(4, num_stages=num_stages):
+            for k in T.Pipelined(4, num_stages=num_stages, annotations={"pragma_unroll_explicit": True}):
                 A[k] += 1
-            for j in T.serial(4):
+            for j in T.serial(4, annotations={"pragma_unroll_explicit": True}):
                 A[j] += 1
 
     return kernel
@@ -230,7 +230,7 @@ def _plan_pipeline(config, *, inject=False):
         with T.Kernel(1, threads=128):
             S = T.alloc_shared((128,), T.float32)
             U = T.alloc_shared((128,), T.float32)
-            for k in T.Pipelined(4, num_stages=3):
+            for k in T.Pipelined(4, num_stages=3, annotations={"pragma_unroll_explicit": True}):
                 T.copy(A[k, 0], S)
                 T.copy(B[k, 0], U)
                 for i in T.Parallel(128):
@@ -239,7 +239,7 @@ def _plan_pipeline(config, *, inject=False):
     target = tvm.target.Target({"kind": "cuda", "arch": "sm_90"})
     mod = tvm.IRModule.from_expr(kernel.with_attr("global_symbol", "main"))
     settings = {
-        "tl.UnrollLoop": {"auto_max_extent": 4, "explicit_unroll": True},
+        "tl.UnrollLoop": {"auto_max_extent": 4},
         **config,
     }
     with tvm.transform.PassContext(config=settings):
@@ -316,7 +316,7 @@ def test_pipeline_override_rejects_wrong_length_and_dependencies():
 
 def test_pipeline_survives_early_unrolling():
     mod = tvm.IRModule.from_expr(_loop_kernel().with_attr("global_symbol", "main"))
-    settings = {"tl.pipeline_stage": [0], "tl.UnrollLoop": {"auto_max_extent": 4, "explicit_unroll": True}}
+    settings = {"tl.pipeline_stage": [0], "tl.UnrollLoop": {"auto_max_extent": 4}}
     with tvm.transform.PassContext(config=settings):
         mod = tilelang.transform.MaterializeKernelLaunch()(mod)
         mod = tilelang.cuda.transform.ApplyScheduleConfig()(mod)
@@ -325,8 +325,27 @@ def test_pipeline_survives_early_unrolling():
     assert list(map(int, loop.annotations["tl_pipeline_stage_override"])) == [0]
 
 
-@pytest.mark.parametrize("manual,expected", [(False, "rasterization2DRow<8>"), (True, "rasterization2DColumn<4>")])
-def test_tile_grouping(monkeypatch, manual, expected):
+def test_tile_grouping_reuses_attention_tiles():
+    from examples.flash_attention.example_mha_fwd_bhsd import flashattn
+
+    func = flashattn.jit_impl.get_tir(1, 1, 512, 512, 64, False)
+    mod = tilelang.transform.MaterializeKernelLaunch(lower_thread_binding=True, default_threads=128)(tvm.IRModule.from_expr(func))
+
+    def grid_size(module):
+        return next(
+            int(stmt.value)
+            for stmt in collect_nodes(module, tvm.tirx.AttrStmt)
+            if stmt.attr_key == "thread_extent" and stmt.node.thread_tag == "blockIdx.x"
+        )
+
+    with tvm.transform.PassContext(config=merge_dials({"schedule": {"tile_grouping": 2}})):
+        grouped = tilelang.cuda.transform.TileGrouping()(mod)
+    assert grid_size(mod) == 8
+    assert grid_size(grouped) == 4
+
+
+@pytest.mark.parametrize("manual", [False, True])
+def test_tile_grouping_preserves_unmatched_kernel_swizzle(manual):
     @T.prim_func
     def kernel(A: T.Tensor((16, 16, 32), T.float32)):
         with T.Kernel(16, 16, threads=32) as (bx, by):
@@ -334,11 +353,11 @@ def test_tile_grouping(monkeypatch, manual, expected):
             for i in T.Parallel(32):
                 A[by, bx, i] += 1
 
-    monkeypatch.setitem(SCHEDULE_VALUES, "tile_grouping", 8)
-    monkeypatch.setitem(SCHEDULE_VALUES, "coalesced_width", None)
-    source = tilelang.lower(kernel, target=_TARGET).kernel_source
-    assert source.count("tl::rasterization2D") == 1
-    assert f"tl::{expected}()" in source
+    with tvm.transform.PassContext(config=merge_dials({"schedule": {"tile_grouping": 8}})):
+        source = tilelang.lower(kernel, target=_TARGET).kernel_source
+    assert source.count("tl::rasterization2D") == int(manual)
+    if manual:
+        assert "tl::rasterization2DColumn<4>()" in source
 
 
 @pytest.mark.parametrize(
@@ -362,10 +381,9 @@ def test_buffer_reuse_controls_shared_allocation(monkeypatch, mode, aggressive, 
         calls.append(kwargs)
         return merge(**kwargs)
 
-    monkeypatch.setitem(SCHEDULE_VALUES, "buffer_reuse", mode)
-    monkeypatch.setitem(SCHEDULE_VALUES, "coalesced_width", None)
     monkeypatch.setattr(tilelang.transform, "MergeSharedMemoryAllocations", record_merge)
-    tilelang.lower(kernel, target=_TARGET)
+    with tvm.transform.PassContext(config=merge_dials({"schedule": {"buffer_reuse": mode}})):
+        tilelang.lower(kernel, target=_TARGET)
     assert calls == [{"enable_aggressive_merge": aggressive, "disable_reuse": disabled}]
 
 
@@ -473,7 +491,7 @@ def test_invalid_schedule_config(key, value):
         _apply(_loop_kernel(), {key: value})
 
 
-def test_managed_default_changes_public_lowering(monkeypatch):
+def test_schedule_dials_change_public_lowering():
     @T.prim_func
     def kernel(A: T.Tensor((128,), T.float32), B: T.Tensor((128,), T.float32)):
         with T.Kernel(1, threads=32):
@@ -481,10 +499,10 @@ def test_managed_default_changes_public_lowering(monkeypatch):
             T.copy(A, S)
             T.copy(S, B)
 
-    monkeypatch.setitem(SCHEDULE_VALUES, "prefer_instruction", "sync")
-    sync_source = tilelang.lower(kernel, target=_TARGET).kernel_source
-    monkeypatch.setitem(SCHEDULE_VALUES, "prefer_instruction", "cp_async")
-    async_source = tilelang.lower(kernel, target=_TARGET).kernel_source
+    with tvm.transform.PassContext(config=merge_dials({"schedule": {"prefer_instruction": "sync"}})):
+        sync_source = tilelang.lower(kernel, target=_TARGET).kernel_source
+    with tvm.transform.PassContext(config=merge_dials({"schedule": {"prefer_instruction": "cp_async"}})):
+        async_source = tilelang.lower(kernel, target=_TARGET).kernel_source
     assert "cp_async_gs" not in sync_source
     assert "cp_async_gs" in async_source
     with tvm.transform.PassContext(config={"tl.prefer_instruction": "sync"}):
@@ -511,7 +529,7 @@ def test_per_copy_tma_hints_survive_schedule_config(disable_tma):
         assert "tl::tma_store<tl::CacheHintSm90::EVICT_LAST>" in source
 
 
-def test_sync_default_preserves_explicit_async_codegen(monkeypatch):
+def test_sync_dial_preserves_explicit_async_codegen():
     @T.prim_func
     def kernel(A: T.Tensor((128,), T.float32), B: T.Tensor((128,), T.float32)):
         with T.Kernel(1, threads=32):
@@ -523,7 +541,7 @@ def test_sync_default_preserves_explicit_async_codegen(monkeypatch):
             for i in T.Parallel(128):
                 B[i] = S[i] + U[i]
 
-    monkeypatch.setitem(SCHEDULE_VALUES, "prefer_instruction", "sync")
-    source = tilelang.lower(kernel, target=_TARGET).kernel_source
+    with tvm.transform.PassContext(config=merge_dials({"schedule": {"prefer_instruction": "sync"}})):
+        source = tilelang.lower(kernel, target=_TARGET).kernel_source
     assert source.count("tl::cp_async_gs<") == 1
     assert "cp_async_wait<0>" in source

@@ -7,16 +7,6 @@ import warnings
 from collections.abc import Mapping, Sequence
 from typing import Any
 
-# Edit these values to set PTXAS defaults. None leaves the option unspecified.
-# Per-kernel pass configs override these values. Explicit compiler flags win.
-PTXAS_VALUES = {
-    "register-usage-level": 10,
-    "force-load-cache": "cs",
-    "force-store-cache": "cg",
-    "opt-level": 3,
-    "maxrregcount": 112,
-}
-
 PTXAS_OPTIONS = {
     "tl.ptxas_register_usage_level": "register-usage-level",
     "tl.ptxas_force_load_cache": "force-load-cache",
@@ -68,7 +58,7 @@ def get_ptxas_options(
     cfg = pass_configs or {}
     values = {}
     for key, name in PTXAS_OPTIONS.items():
-        value = cfg.get(key, PTXAS_VALUES[name])
+        value = cfg.get(key)
         if value is not None:
             # PassContext can wrap integers in TVM IntImm nodes.
             # Use their scalar values instead of rendering a TIR expression.

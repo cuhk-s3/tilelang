@@ -5,16 +5,6 @@ from __future__ import annotations
 from collections.abc import Mapping
 from typing import Any
 
-# Edit these values to set the compiler-wide TIR defaults. None leaves the
-# option unspecified. Per-kernel pass configs override individual values.
-TIR_VALUES = {
-    "auto_max_step": 2048,
-    "auto_max_extent": 1,
-    "unroll_local_access": 0,
-    "layout_cost_model": "io-aware",
-    "enable_async_copy": False,
-}
-
 TIR_OPTIONS: dict[str, str | tuple[str, ...]] = {
     "tl.UnrollLoop": ("auto_max_step", "auto_max_extent", "unroll_local_access"),
     "tl.layout_cost_model": "layout_cost_model",
@@ -23,27 +13,27 @@ TIR_OPTIONS: dict[str, str | tuple[str, ...]] = {
 
 
 def get_tir_options(pass_configs: Mapping[str, Any] | None = None) -> dict[str, Any]:
-    """Merge scalar and nested TIR defaults with per-kernel overrides."""
+    """Extract scalar and nested TIR options without supplying compiler defaults."""
     cfg = pass_configs or {}
     options: dict[str, Any] = {}
     for key, names in TIR_OPTIONS.items():
         if isinstance(names, str):
-            value = cfg.get(key, TIR_VALUES[names])
+            value = cfg.get(key)
             if value is not None:
                 # PassContext represents both Bool and Integer values as IntImm.
                 options[key] = bool(value) if getattr(value, "dtype", None) == "bool" else getattr(value, "value", value)
             continue
 
-        overrides = cfg.get(key, {})
+        overrides = cfg.get(key)
         if overrides is None:
             continue
         fields = dict(overrides) if isinstance(overrides, Mapping) else {}
         for name in names:
             # PassContext converts nested dictionaries to TVM attribute objects.
             if isinstance(overrides, Mapping):
-                value = overrides.get(name, TIR_VALUES[name])
+                value = overrides.get(name)
             else:
-                value = getattr(overrides, name, TIR_VALUES[name])
+                value = getattr(overrides, name, None)
             if value is not None:
                 fields[name] = getattr(value, "value", value)
             else:

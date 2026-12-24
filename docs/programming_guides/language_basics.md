@@ -300,6 +300,52 @@ T.print(A_s, msg="A tile:")
 T.print(C[0], msg="C[0] = ")
 ```
 
+### Per-kernel CUDA compiler dials
+
+Both eager and lazy JIT functions accept `dials`. For example:
+
+```python
+gemm_dials = {
+    "schedule": {"num_stages": 4, "coalesced_width": 8},
+    "tir": {"auto_max_step": 128, "enable_async_copy": True},
+    "ptxas": {"maxrregcount": 128, "opt-level": 3},
+}
+
+@tilelang.jit(dials=gemm_dials)
+def matmul(A, B, block_M, block_N, block_K):
+    ...
+```
+
+To compare configurations in one process, decorate the same **original Python
+function** once per configuration. This example uses the GEMM example from the
+repository root:
+
+```python
+import tilelang
+from examples.gemm.example_gemm import matmul
+
+original = matmul.func.orig_func
+shape = dict(M=1024, N=1024, K=1024, block_M=128, block_N=128, block_K=32)
+for config in [None, gemm_dials, {"schedule": {"num_stages": 2}}]:
+    variant = tilelang.jit(dials=config)(original)
+    kernel = variant.compile(**shape)
+    print(config, kernel.get_profiler().do_bench(backend="event"))
+```
+
+Each wrapper snapshots the supplied options into `variant.pass_configs`.
+Changing the input dictionary later does not retune an existing wrapper. Omit
+any group or option, or use `None`, to keep the ordinary compiler behavior.
+Explicit JIT `pass_configs` take precedence over individual dials, including
+individual fields of `tl.UnrollLoop`. Explicit PTXAS flags in `compile_flags`
+take precedence over those settings. Equivalent options reuse the same cache
+entry regardless of dictionary order.
+
+| Group | Supported options |
+| --- | --- |
+| `schedule` | `num_stages`, `coalesced_width`, `prefer_instruction`, `gemm_warp_policy`, `pipeline_stage`, `pipeline_order`, `tile_grouping`, `synchronization`, `buffer_reuse`, `loop_interchange`, `hoist_invariant_load`, `reuse_predicate`, `epilogue_fusion`, `loop_fusion`, `reduction_fusion`, `buffer_versions`, `per_buffer_cache_policy` |
+| `tir` | `auto_max_step`, `auto_max_extent`, `unroll_local_access`, `layout_cost_model`, `enable_async_copy` |
+| `ptxas` | `register-usage-level`, `force-load-cache`, `force-store-cache`, `opt-level`, `maxrregcount` |
+
 ### Configuring the Z3 proof budget
 
 Use `pass_configs` to change the Z3 resource budget for one kernel compilation.

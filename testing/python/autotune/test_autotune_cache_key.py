@@ -25,18 +25,20 @@ def test_cache_key_includes_output_indices():
     assert _cache_key(compile_args=base_args) != _cache_key(compile_args=replace(base_args, out_idx=[1]))
 
 
-def test_cache_key_tracks_ptxas_defaults(monkeypatch):
+def test_cache_key_tracks_ptxas_dials(monkeypatch):
     from tilelang.contrib import nvcc
-    from tilelang.cuda.compile_options import ptxas
+    from tilelang.cuda.compile_options import merge_dials
 
     monkeypatch.setattr(nvcc, "get_nvcc_version", lambda: (13, 0))
     tuner = AutoTuner(_kernel, configs=[{"block_size": 128}])
-    tuner.set_compile_args(target={"kind": "cuda", "arch": "sm_80"}, execution_backend="tvm_ffi")
     parameters = inspect.signature(_kernel).parameters
-    monkeypatch.setitem(ptxas.PTXAS_VALUES, "opt-level", 1)
-    first = tuner.generate_cache_key(parameters, {})
-    monkeypatch.setitem(ptxas.PTXAS_VALUES, "opt-level", 2)
-    assert tuner.generate_cache_key(parameters, {}) != first
+
+    def key(level):
+        configs = merge_dials({"ptxas": {"opt-level": level}})
+        tuner.set_compile_args(target={"kind": "cuda", "arch": "sm_80"}, execution_backend="tvm_ffi", pass_configs=configs)
+        return tuner.generate_cache_key(parameters, {})
+
+    assert key(1) != key(2)
 
 
 def test_cache_key_includes_profile_validation_and_input_behavior():

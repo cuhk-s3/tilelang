@@ -266,8 +266,8 @@ def test_fragment_reshape_preserves_annotated_thread_ownership(annotate_owner):
                     dst[i] = view[i]
             T.copy(dst, B)
 
-    # Observe scalar lane ownership without relying on vectorized casts.
-    compiled = tilelang.compile(program, target="ascend", out_idx=-1, pass_configs={tilelang.PassConfigKey.TIR_DISABLE_VECTORIZE: True})
+    # Check that reshaped fragment values retain the annotated thread ownership.
+    compiled = tilelang.compile(program, target="ascend", out_idx=-1)
     source = torch.arange(256, dtype=torch.float32, device="npu")
     logical = torch.arange(256, dtype=torch.int64, device="npu")
     lanes = ((logical % 16) * 16 + logical // 16) % 32

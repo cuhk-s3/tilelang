@@ -387,7 +387,6 @@ def test_shuffle_constructors_are_materialized_per_lane():
     source = _source(
         _vector_shuffle_constructor_kernel(),
         target="ascend",
-        pass_configs={tilelang.PassConfigKey.TIR_DISABLE_VECTORIZE: True},
     )
     assert "value_float[0] = float2(" not in source
     assert "value_int[0] = int2(" not in source
@@ -401,7 +400,6 @@ def test_shuffle_buffer_load_is_materialized_before_lane_access():
     source = _source(
         _vector_shuffle_buffer_load_kernel(),
         target="ascend",
-        pass_configs={tilelang.PassConfigKey.TIR_DISABLE_VECTORIZE: True},
     )
     assert re.search(r"float2\s+\w+\s*=\s*\*\(__ubuf__ float2\*\)", source)
     assert re.search(r"=\s*\w+\.x;", source)
@@ -412,7 +410,6 @@ def test_local_var_vector_initializer_is_emitted_before_declaration():
     source = _source(
         _local_var_float16x8_kernel(),
         target="ascend",
-        pass_configs={tilelang.PassConfigKey.TIR_DISABLE_VECTORIZE: True},
     )
     value_declaration = re.search(r"uint4 value = (\w+);", source)
     assert value_declaration is not None
@@ -423,7 +420,7 @@ def test_local_var_vector_initializer_is_emitted_before_declaration():
 
 @pytest.mark.parametrize("dtype,carrier", [("bfloat16", "bfloat16x2_t"), ("float16", "half2")])
 def test_broadcast_is_materialized_per_lane(dtype, carrier):
-    source = _source(_broadcast_kernel(dtype), target="ascend", pass_configs={tilelang.PassConfigKey.TIR_DISABLE_VECTORIZE: True})
+    source = _source(_broadcast_kernel(dtype), target="ascend")
     assert f"(({carrier}*)(&(" in source
     assert ".x =" in source and ".y =" in source
 

@@ -71,7 +71,6 @@ class PassConfigKey(StrEnum):
         if enabled, --use_fast_math will be passed to nvcc
     """
 
-    # Per-kernel overrides for tilelang.cuda.compile_options.ptxas.PTXAS_VALUES.
     # Explicit PTXAS flags in compile_flags take precedence over these keys.
     TL_PTXAS_REGISTER_USAGE_LEVEL = "tl.ptxas_register_usage_level"
     """Control how aggressively PTXAS uses registers for optimizations (0 to 10)."""
@@ -297,11 +296,7 @@ def normalize_pass_configs(pass_configs: dict[str | PassConfigKey, Any] | None) 
             warnings.warn(_DEPRECATED_PASS_CONFIG_MESSAGES[normalized_key], DeprecationWarning, stacklevel=3)
             warned_keys.add(normalized_key)
 
-    # Merge scalar TIR defaults and partial tl.UnrollLoop overrides before lowering and cache lookup.
     normalized.update(get_tir_options(normalized))
-
-    # Scheduling defaults must participate in cache identity as well as lowering.
-    # None-valued entries are unspecified, including during repeated normalization.
     normalized.update(get_schedule_options(normalized))
     for key in SCHEDULE_OPTIONS:
         if key in normalized and normalized[key] is None:

@@ -8,30 +8,28 @@ from typing import Any
 
 from tilelang.instrumentation import PassInstrumentationTool, current_compile_pass_instrumentation, register_pass_instrumentation_tool
 
-# Edit these defaults to control CUDA compilation. Explicit pass_configs take
-# precedence. None preserves the kernel's existing scheduling choice. Restart
-# Python after editing this file so the module and compilation caches are fresh.
-SCHEDULE_VALUES = {
-    "num_stages": None,
-    "coalesced_width": None,
-    "prefer_instruction": None,
-    "gemm_warp_policy": None,
-    "pipeline_stage": None,
-    "pipeline_order": None,
-    "tile_grouping": None,
-    "synchronization": None,
-    "buffer_reuse": None,
-    "loop_interchange": None,
-    "hoist_invariant_load": None,
-    "reuse_predicate": None,
-    "epilogue_fusion": None,
-    "loop_fusion": None,
-    "reduction_fusion": None,
-    "buffer_versions": None,
-    "per_buffer_cache_policy": None,
+SCHEDULE_OPTIONS = {
+    f"tl.{name}": name
+    for name in (
+        "num_stages",
+        "coalesced_width",
+        "prefer_instruction",
+        "gemm_warp_policy",
+        "pipeline_stage",
+        "pipeline_order",
+        "tile_grouping",
+        "synchronization",
+        "buffer_reuse",
+        "loop_interchange",
+        "hoist_invariant_load",
+        "reuse_predicate",
+        "epilogue_fusion",
+        "loop_fusion",
+        "reduction_fusion",
+        "buffer_versions",
+        "per_buffer_cache_policy",
+    )
 }
-
-SCHEDULE_OPTIONS = {f"tl.{name}": name for name in SCHEDULE_VALUES}
 LOOP_REWRITE_OPTIONS = (
     "tl.loop_interchange",
     "tl.hoist_invariant_load",
@@ -69,11 +67,11 @@ def _pipeline_values(key: str, values: Sequence[int]) -> list[int]:
 
 
 def get_schedule_options(pass_configs: Mapping[str, Any] | None = None) -> dict[str, Any]:
-    """Merge managed defaults with explicit per-compilation scheduling options.
+    """Validate and snapshot per-compilation scheduling options.
 
     CUDA lowering applies these options during scheduling, shared-memory
     allocation and thread synchronization.
-    A None entry in pass_configs uses the managed default.
+    A None entry preserves the kernel's existing scheduling choice.
     Tile grouping preserves kernels with explicit pipeline order/stage schedules
     and leaves unmatched kernels unchanged. Explicit async-copy
     APIs retain their instruction contracts. Copy instruction preferences apply
@@ -83,8 +81,6 @@ def get_schedule_options(pass_configs: Mapping[str, Any] | None = None) -> dict[
     options = {}
     for key, name in SCHEDULE_OPTIONS.items():
         value = cfg.get(key)
-        if value is None:
-            value = SCHEDULE_VALUES[name]
         if value is None:
             continue
         if name in ("pipeline_stage", "pipeline_order"):
@@ -109,22 +105,13 @@ def get_schedule_options(pass_configs: Mapping[str, Any] | None = None) -> dict[
         if name == "buffer_reuse" and scalar not in ("off", "standard", "aggressive"):
             raise ValueError("tl.buffer_reuse must be 'off', 'standard' or 'aggressive'")
         options[key] = scalar
-    if "tl.pipeline_stage" in options and "tl.pipeline_order" in options:
-        if len(options["tl.pipeline_stage"]) != len(options["tl.pipeline_order"]):
-            raise ValueError("tl.pipeline_stage and tl.pipeline_order must have the same length")
+    if (
+        "tl.pipeline_stage" in options
+        and "tl.pipeline_order" in options
+        and len(options["tl.pipeline_stage"]) != len(options["tl.pipeline_order"])
+    ):
+        raise ValueError("tl.pipeline_stage and tl.pipeline_order must have the same length")
     return options
-
-
-def schedule_cache_token(pass_configs: Mapping[str, Any] | None = None) -> tuple:
-    """Snapshot mutable scheduling choices independently of mapping insertion order."""
-    token = []
-    for key, value in get_schedule_options(pass_configs).items():
-        if isinstance(value, dict):
-            value = tuple(sorted(value.items()))
-        elif isinstance(value, list):
-            value = tuple(value)
-        token.append((key, value))
-    return tuple(token)
 
 
 class _GQAForwardSchedule(PassInstrumentationTool):
@@ -138,9 +125,7 @@ class _GQAForwardSchedule(PassInstrumentationTool):
 
         ctx = PassContext.current()
         cfg = dict(ctx.config)
-        if len(cfg.get("tl.pipeline_stage", ())) != 17 or any(
-            list(cfg.get(f"tl.{key}", ())) != SCHEDULE_VALUES[key] for key in ("pipeline_stage", "pipeline_order")
-        ):
+        if len(cfg.get("tl.pipeline_stage", ())) != 17 or len(cfg.get("tl.pipeline_order", ())) != 17:
             return nullcontext()
         cfg["tl.pipeline_stage"] = [0] * 14
         cfg["tl.pipeline_order"] = list(range(14))
@@ -152,7 +137,7 @@ register_pass_instrumentation_tool("gqa_forward_schedule", _GQAForwardSchedule)
 
 class _OnlineSoftmaxSchedule(PassInstrumentationTool):
     def create_pass_instrument(self):
-        if current_compile_pass_instrumentation().name != "softmax_kernel" or len(SCHEDULE_VALUES["pipeline_stage"] or ()) != 5:
+        if current_compile_pass_instrumentation().name != "softmax_kernel":
             return None
 
         from tvm import tirx
@@ -165,7 +150,7 @@ class _OnlineSoftmaxSchedule(PassInstrumentationTool):
             for key in ("pipeline_stage", "pipeline_order"):
                 name = f"tl_{key}_override"
                 values = [int(value) for value in annotations.get(name, ())]
-                if values != SCHEDULE_VALUES[key]:
+                if len(values) != 5:
                     return None
                 projected = values[::2]
                 if key == "pipeline_order":

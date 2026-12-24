@@ -14,7 +14,6 @@ from tilelang import tvm
     [
         ("c", None, []),
         ("c", {}, []),
-        ("c", {"tirx.disable_vectorize": True}, []),
         ("c", {"tl.cpu_parallel": False}, []),
         ("c", {"tl.cpu_parallel": True}, ["-O2", "-fopenmp"]),
         ("llvm", {"tl.cpu_parallel": True}, []),

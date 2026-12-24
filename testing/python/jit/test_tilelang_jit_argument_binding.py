@@ -58,20 +58,47 @@ def test_lazy_jit_call_form_cache_skips_rebinding(monkeypatch):
     assert _lazy_kernel_factory(hidden=512, token_stride=512) is sentinel_kernel
 
 
-def test_lazy_jit_tracks_schedule_edits(monkeypatch):
-    from tilelang.cuda.compile_options.schedule import SCHEDULE_VALUES
-
+def test_jit_snapshots_dials_per_wrapper():
     order = [0, 1]
-    monkeypatch.setitem(SCHEDULE_VALUES, "pipeline_order", order)
-    monkeypatch.setitem(SCHEDULE_VALUES, "pipeline_stage", None)
-    monkeypatch.setattr(_lazy_kernel_factory, "_kernel_cache", {})
-    monkeypatch.setattr(_lazy_kernel_factory, "compile", lambda *args: object())
-    _lazy_kernel_factory._call_form_cache.clear()
-    first = _lazy_kernel_factory(256, 256)
+    dials = {"schedule": {"pipeline_order": order}, "tir": {"auto_max_step": 64}, "ptxas": {"opt-level": 0}}
+    original = _lazy_kernel_factory.func.orig_func
+    first = tilelang.jit(dials=dials)(original)
     order.reverse()
-    assert _lazy_kernel_factory(256, 256) is not first
-    order.reverse()
-    assert _lazy_kernel_factory(256, 256) is first
+    dials["tir"]["auto_max_step"] = 128
+    dials["ptxas"]["opt-level"] = 2
+    second = tilelang.jit(dials=dials)(original)
+    assert first.pass_configs == {"tl.pipeline_order": [0, 1], "tl.UnrollLoop": {"auto_max_step": 64}, "tl.ptxas_opt_level": 0}
+    assert second.pass_configs == {"tl.pipeline_order": [1, 0], "tl.UnrollLoop": {"auto_max_step": 128}, "tl.ptxas_opt_level": 2}
+    assert not _lazy_kernel_factory.pass_configs
+    assert not tilelang.jit(dials={"schedule": {}, "tir": {"auto_max_step": None}, "ptxas": {}})(original).pass_configs
+
+
+@pytest.mark.parametrize(
+    "dials,error,match",
+    [
+        ([], TypeError, "dials"),
+        ({"unknown": {}}, ValueError, "unknown"),
+        ({"tir": False}, TypeError, "tir"),
+        ({"schedule": {"num_stage": 3}}, ValueError, "num_stage"),
+        ({"tir": {"auto_max_steps": None}}, ValueError, "auto_max_steps"),
+        ({"ptxas": {"opt_level": 2}}, ValueError, "opt_level"),
+    ],
+)
+def test_invalid_jit_dials(dials, error, match):
+    with pytest.raises(error, match=match):
+        tilelang.jit(dials=dials)(_lazy_kernel_factory.func.orig_func)
+
+
+@pytest.mark.parametrize("key", ["tl.pipeline_order", "tl.UnrollLoop", "tl.ptxas_opt_level"])
+def test_lazy_jit_tracks_effective_compile_options(monkeypatch, key):
+    dials = {"schedule": {"pipeline_order": [0, 1]}, "tir": {"auto_max_step": 64}, "ptxas": {"opt-level": 1}}
+    factory = tilelang.jit(dials=dials)(_lazy_kernel_factory.func.orig_func)
+    monkeypatch.setattr(factory, "compile", lambda *args: object())
+    first = factory(256, 256)
+    value = factory.pass_configs.pop(key)
+    assert factory(256, 256) is not first
+    factory.pass_configs[key] = value
+    assert factory(256, 256) is first
 
 
 def test_lazy_jit_call_form_cache_requires_hashable_arguments():

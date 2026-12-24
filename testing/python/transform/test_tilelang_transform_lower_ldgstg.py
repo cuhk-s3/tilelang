@@ -1,8 +1,8 @@
 """Tests for LowerLDGSTG pass that converts Ramp-based global memory
 load/store to ldg/stg intrinsics.
 
-Eligible predicated accesses lower automatically. The tl.enable_lower_ldgstg
-option additionally enables non-predicated access lowering.
+Eligible predicated accesses lower automatically. Non-predicated accesses
+retain their existing representation.
 """
 
 import pytest
@@ -12,17 +12,15 @@ import tilelang as tl
 import tilelang.language as T
 import tilelang.testing
 from tilelang.testing.ir import assert_call_count, collect_calls, collect_nodes
-from tilelang.transform import PassConfigKey
 from tvm import tirx
 
 
-def _apply_passes(mod, enable_non_predicated=False):
+def _apply_passes(mod):
     """Apply the LowerLDGSTG pass and related lowering passes."""
     mod = tvm.tirx.transform.BindTarget(tvm.target.Target("cuda"))(mod)
     mod = tl.transform.FlattenBuffer()(mod)
     mod = tl.transform.VectorizeLoop()(mod)
-    with tvm.transform.PassContext(config={PassConfigKey.TL_ENABLE_LOWER_LDGSTG: enable_non_predicated}):
-        mod = tl.cuda.transform.LowerLDGSTG()(mod)
+    mod = tl.cuda.transform.LowerLDGSTG()(mod)
     return mod
 
 
@@ -59,9 +57,8 @@ def _assert_no_global_intrinsics(func):
 
 @tilelang.testing.requires_cuda
 @pytest.mark.parametrize("lanes", [1, 2, 4, 8])
-@pytest.mark.parametrize("enable_non_predicated", [False, True])
 @pytest.mark.parametrize("enclosing_store", [False, True])
-def test_nested_predicated_load_preserves_store_guard(lanes, enable_non_predicated, enclosing_store):
+def test_nested_predicated_load_preserves_store_guard(lanes, enclosing_store):
     """A nested load must retain both predicates, for scalar and vector widths."""
     iterator = T.serial if lanes == 1 else T.vectorized
 
@@ -76,7 +73,7 @@ def test_nested_predicated_load_preserves_store_guard(lanes, enable_non_predicat
                     B[i * lanes + j] = T.if_then_else(inner > 0, A[i * lanes + j], T.float32(0))
 
     mod = tvm.IRModule.from_expr(func.with_attr("global_symbol", "main"))
-    lowered = _apply_passes(mod, enable_non_predicated=enable_non_predicated)
+    lowered = _apply_passes(mod)
     loads = collect_calls(lowered, function="main", op=f"tl.ldg{32 * lanes}")
     stores = collect_calls(lowered, function="main", op=f"tl.stg{32 * lanes}")
     assert len(loads) == 1
@@ -109,91 +106,23 @@ def test_nested_predicated_load_does_not_leak_store_guard():
 
 
 @requires_ldgstg
-def test_lower_ldg32_default_off():
-    """Test that non-predicated ldg/stg lowering is OFF by default."""
+@pytest.mark.parametrize("lanes", [1, 2, 4, 8])
+def test_non_predicated_accesses_are_preserved(lanes):
+    """Scalar and vector accesses retain buffer loads and stores."""
+    iterator = T.serial if lanes == 1 else T.vectorized
 
     @T.prim_func
     def func(A: T.Buffer((128,), "float32"), B: T.Buffer((128,), "float32")):
-        for i in T.thread_binding(128, "threadIdx.x"):
-            B[i] = A[i]
+        for i in T.thread_binding(128 // lanes, "threadIdx.x"):
+            for j in iterator(lanes):
+                B[i * lanes + j] = A[i * lanes + j]
 
     mod = tvm.IRModule.from_expr(func.with_attr("global_symbol", "main"))
-    mod = _apply_passes(mod)  # Default: enable_non_predicated=False
-    print("=== test_lower_ldg32_default_off ===")
-    print(mod)
-    # By default, non-predicated lowering is OFF
+    mod = _apply_passes(mod)
     _assert_no_global_intrinsics(mod["main"])
-
-
-@requires_ldgstg
-def test_lower_ldg32_enabled():
-    """Test that ldg32/stg32 works when enabled."""
-
-    @T.prim_func
-    def func(A: T.Buffer((128,), "float32"), B: T.Buffer((128,), "float32")):
-        for i in T.thread_binding(128, "threadIdx.x"):
-            B[i] = A[i]
-
-    mod = tvm.IRModule.from_expr(func.with_attr("global_symbol", "main"))
-    mod = _apply_passes(mod, enable_non_predicated=True)
-    print("=== test_lower_ldg32_enabled ===")
-    print(mod)
-    _assert_global_access(mod["main"], "ldg", 32, 0)
-    _assert_global_access(mod["main"], "stg", 32, 1)
-
-
-@requires_ldgstg
-def test_lower_ldg64_enabled():
-    """Test that ldg64/stg64 works when enabled."""
-
-    @T.prim_func
-    def func(A: T.Buffer((128,), "float32"), B: T.Buffer((128,), "float32")):
-        for i in T.thread_binding(64, "threadIdx.x"):
-            for j in T.vectorized(2):
-                B[i * 2 + j] = A[i * 2 + j]
-
-    mod = tvm.IRModule.from_expr(func.with_attr("global_symbol", "main"))
-    mod = _apply_passes(mod, enable_non_predicated=True)
-    print("=== test_lower_ldg64_enabled ===")
-    print(mod)
-    _assert_global_access(mod["main"], "ldg", 64, 0)
-    _assert_global_access(mod["main"], "stg", 64, 1)
-
-
-@requires_ldgstg
-def test_lower_ldg128_enabled():
-    """Test that ldg128/stg128 works when enabled."""
-
-    @T.prim_func
-    def func(A: T.Buffer((128,), "float32"), B: T.Buffer((128,), "float32")):
-        for i in T.thread_binding(32, "threadIdx.x"):
-            for j in T.vectorized(4):
-                B[i * 4 + j] = A[i * 4 + j]
-
-    mod = tvm.IRModule.from_expr(func.with_attr("global_symbol", "main"))
-    mod = _apply_passes(mod, enable_non_predicated=True)
-    print("=== test_lower_ldg128_enabled ===")
-    print(mod)
-    _assert_global_access(mod["main"], "ldg", 128, 0)
-    _assert_global_access(mod["main"], "stg", 128, 1)
-
-
-@requires_ldgstg
-def test_lower_ldg256_enabled():
-    """Test that ldg256/stg256 works when enabled."""
-
-    @T.prim_func
-    def func(A: T.Buffer((256,), "float32"), B: T.Buffer((256,), "float32")):
-        for i in T.thread_binding(32, "threadIdx.x"):
-            for j in T.vectorized(8):
-                B[i * 8 + j] = A[i * 8 + j]
-
-    mod = tvm.IRModule.from_expr(func.with_attr("global_symbol", "main"))
-    mod = _apply_passes(mod, enable_non_predicated=True)
-    print("=== test_lower_ldg256_enabled ===")
-    print(mod)
-    _assert_global_access(mod["main"], "ldg", 256, 0)
-    _assert_global_access(mod["main"], "stg", 256, 1)
+    (load,) = collect_nodes(mod["main"], tirx.BufferLoad)
+    (store,) = collect_nodes(mod["main"], tirx.BufferStore)
+    assert load.dtype == store.value.dtype == ("float32" if lanes == 1 else f"float32x{lanes}")
 
 
 @requires_ldgstg
@@ -335,10 +264,10 @@ def test_non_cuda_target_skip():
     """Test that the pass is skipped for non-CUDA targets."""
 
     @T.prim_func
-    def func(A: T.Buffer((128,), "float32"), B: T.Buffer((128,), "float32")):
+    def func(A: T.Buffer((128,), "float32"), B: T.Buffer((128,), "float32"), pred: T.int32):
         for i in T.thread_binding(32, "threadIdx.x"):
             for j in T.vectorized(4):
-                B[i * 4 + j] = A[i * 4 + j]
+                B[i * 4 + j] = T.if_then_else(pred > 0, A[i * 4 + j], T.float32(0))
 
     # Use a CPU target
     cpu_target = tvm.target.Target("llvm")
@@ -346,8 +275,7 @@ def test_non_cuda_target_skip():
     mod = tvm.tirx.transform.BindTarget(cpu_target)(mod)
     mod = tl.transform.FlattenBuffer()(mod)
     mod = tl.transform.VectorizeLoop()(mod)
-    with tvm.transform.PassContext(config={PassConfigKey.TL_ENABLE_LOWER_LDGSTG: True}):
-        mod = tl.cuda.transform.LowerLDGSTG()(mod)
+    mod = tl.cuda.transform.LowerLDGSTG()(mod)
     print("=== test_non_cuda_target_skip ===")
     print(mod)
     # The load should NOT be lowered to ldg because target is not CUDA
@@ -356,10 +284,10 @@ def test_non_cuda_target_skip():
 
 @tilelang.testing.requires_cuda
 def test_e2e_load_global_store_global():
-    """End-to-end test that ldg/stg intrinsics work correctly when enabled."""
+    """End-to-end check for non-predicated global copies."""
     import torch
 
-    @tilelang.jit(pass_configs={PassConfigKey.TL_ENABLE_LOWER_LDGSTG: True})
+    @tilelang.jit
     def copy_kernel(X, Y):
         N = T.const("N")
         X: T.Tensor[[N], T.float32]
@@ -377,19 +305,13 @@ def test_e2e_load_global_store_global():
     # Verify correctness
     torch.testing.assert_close(Y, X, atol=1e-5, rtol=1e-5)
 
-    # Verify codegen contains ldg/stg
-    src = copy_kernel.get_kernel_source(N=128)
-    print("=== Generated kernel source ===")
-    print(src)
-    assert "load_global_128" in src or "store_global_128" in src, "Expected load_global_128/store_global_128 in generated source"
-
 
 @tilelang.testing.requires_cuda
 def test_e2e_load_global_store_global_predicated():
-    """End-to-end test that load_global/store_global intrinsics work correctly when enabled."""
+    """Predicated global copies lower automatically and preserve their guard."""
     import torch
 
-    @tilelang.jit(pass_configs={PassConfigKey.TL_ENABLE_LOWER_LDGSTG: True})
+    @tilelang.jit
     def copy_kernel(X, Y):
         N = T.const("N")
         X: T.Tensor[[N], T.float32]

@@ -139,7 +139,6 @@ def test_wide_vectorized_select_uses_packed_predicate_carrier(dtype):
     source = _source(
         _wide_vector_condition_kernel(dtype),
         target="ascend",
-        pass_configs={tilelang.PassConfigKey.TIR_DISABLE_VECTORIZE: True},
     )
     assert "uint4" in source
     assert source.count("((ushort2*)(&(") >= 16
@@ -151,7 +150,6 @@ def test_wide_broadcast_condition_is_materialized_per_lane(vector_lanes):
     source = _source(
         _wide_broadcast_condition_kernel(vector_lanes),
         target="ascend",
-        pass_configs={tilelang.PassConfigKey.TIR_DISABLE_VECTORIZE: True},
     )
     carrier = f"uint{vector_lanes // 2}"
     assert carrier in source
@@ -164,7 +162,6 @@ def test_vector_predicate_not_is_materialized_per_lane():
     source = _source(
         _negated_vector_conditions_kernel(),
         target="ascend",
-        pass_configs={tilelang.PassConfigKey.TIR_DISABLE_VECTORIZE: True},
     )
     assert "(~" not in source
     assert source.count(" = (!") >= 16

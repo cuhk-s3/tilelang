@@ -46,11 +46,11 @@ def test_kernel_cache_namespace_includes_host_platform(monkeypatch):
 def test_cuda_binary_cache_hit_skips_nvcc_compile(monkeypatch, tmp_path):
     _set_cache_dirs(monkeypatch, tmp_path)
     from tilelang.cuda import backend as cuda_backend
-    from tilelang.cuda.compile_options import ptxas
+    from tilelang.cuda.compile_options import merge_dials
 
     monkeypatch.setattr(env, "TILELANG_KERNEL_CACHE_USE_LIB_STAMP", "0")
     monkeypatch.setattr(cuda_backend.nvcc, "get_nvcc_version", lambda: (13, 0, 88))
-    monkeypatch.setitem(ptxas.PTXAS_VALUES, "opt-level", 2)
+    config = merge_dials({"ptxas": {"opt-level": 2}})
 
     compile_calls = []
 
@@ -64,12 +64,13 @@ def test_cuda_binary_cache_hit_skips_nvcc_compile(monkeypatch, tmp_path):
     source = 'extern "C" __global__ void kernel() {}'
 
     fast_math_pass_configs = {
+        **config,
         tilelang.PassConfigKey.TL_ENABLE_FAST_MATH: True,
         tilelang.PassConfigKey.TL_DEVICE_COMPILE_FLAGS: ["--extra-device-vectorization"],
     }
 
-    first = cuda_backend.tilelang_callback_cuda_compile(source, target)
-    second = cuda_backend.tilelang_callback_cuda_compile(source, target)
+    first = cuda_backend.tilelang_callback_cuda_compile(source, target, config)
+    second = cuda_backend.tilelang_callback_cuda_compile(source, target, config)
     # Different compiler options (e.g. --use_fast_math) change the generated
     # SASS without changing the source, so they must NOT share a cache entry.
     third = cuda_backend.tilelang_callback_cuda_compile(source, target, fast_math_pass_configs)
@@ -84,12 +85,9 @@ def test_cuda_binary_cache_hit_skips_nvcc_compile(monkeypatch, tmp_path):
     assert compile_calls[0][3] != compile_calls[1][3]
     assert "--ptxas-options=--opt-level=2" in compile_calls[0][3]
 
-    # File defaults are absent from pass_configs but affect both cache layers.
-    context = create_backend_context(target, execution_backend="tvm_ffi")
-    stamp = context.toolchain_stamp()
-    monkeypatch.setitem(ptxas.PTXAS_VALUES, "opt-level", 1)
-    assert context.toolchain_stamp() != stamp
-    cuda_backend.tilelang_callback_cuda_compile(source, target)
+    other = merge_dials({"ptxas": {"opt-level": 1}})
+    cuda_backend.tilelang_callback_cuda_compile(source, target, other)
+    cuda_backend.tilelang_callback_cuda_compile(source, target, config)
     assert len(compile_calls) == 3
     assert "--ptxas-options=--opt-level=1" in compile_calls[2][3]
     cache_files = list((tmp_path / "cache").glob("*/cuda-binaries/*/kernel.cubin"))

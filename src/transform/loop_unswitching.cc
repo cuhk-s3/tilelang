@@ -21,7 +21,6 @@
 #include <tvm/tirx/stmt_functor.h>
 #include <tvm/tirx/transform.h>
 
-#include "../op/builtin.h"
 #include "tir/transforms/ir_utils.h"
 
 #include <unordered_map>
@@ -642,7 +641,7 @@ Stmt ApplyLoopUnswitching(Stmt stmt) {
 using namespace tirx::transform;
 
 tvm::transform::Pass LoopUnswitching() {
-  auto pass_func = [](PrimFunc f, const IRModule &m, const PassContext &ctx) {
+  auto pass_func = [](PrimFunc f, const IRModule &m, const PassContext &) {
     f.CopyOnWrite()->body = ApplyLoopUnswitching(f->body);
     return f;
   };

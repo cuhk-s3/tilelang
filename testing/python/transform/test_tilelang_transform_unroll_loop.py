@@ -29,6 +29,24 @@ def test_unroll_decl_buffer_defs_are_fresh():
     assert stores[1].buffer.same_as(decls[1].buffer)
 
 
+def test_auto_unroll_nested_loops():
+    buffer = tvm.tirx.decl_buffer((1024,), "int32", name="A")
+    loop_vars = [tvm.tirx.Var(f"i{index}", "int32") for index in range(10)]
+    index = sum(var * (2**position) for position, var in enumerate(loop_vars))
+    body = tvm.tirx.BufferStore(buffer, 1, [index])
+    for var in reversed(loop_vars):
+        body = tvm.tirx.For(var, 0, 2, tvm.tirx.ForKind.SERIAL, body)
+    func = tvm.tirx.PrimFunc([buffer.data], body, buffer_map={buffer.data: buffer})
+    mod = tvm.IRModule.from_expr(func.with_attr("global_symbol", "main"))
+
+    with tvm.transform.PassContext(config={"tl.UnrollLoop": {"auto_max_extent": 2}}):
+        after = tilelang.transform.UnrollLoop()(mod)
+    loops = []
+    post_order_visit(after["main"].body, lambda node: loops.append(node) if isinstance(node, tvm.tirx.For) else None)
+    assert len(loops) == len(loop_vars)
+    assert all(loop.kind == tvm.tirx.ForKind.UNROLLED for loop in loops)
+
+
 def test_unroll_explicit_loops_only():
     @I.ir_module
     class Before:

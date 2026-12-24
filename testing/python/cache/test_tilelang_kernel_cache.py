@@ -191,13 +191,10 @@ def test_disk_cache_with_postproc(clean_cache_env, backend):
 @tilelang.testing.requires_cuda
 @pytest.mark.parametrize("backend", ["tvm_ffi"])
 @pytest.mark.parametrize("instruction", ["sync", "cp_async"])
-def test_schedule_defaults_invalidate_kernel_cache(clean_cache_env, monkeypatch, backend, instruction):
-    """Managed pipeline defaults must affect compilation and disk cache identity."""
-    from tilelang.cuda.compile_options.schedule import SCHEDULE_VALUES
-
+def test_jit_dials_isolate_kernel_cache(clean_cache_env, backend, instruction):
+    """Rewrapping one factory must share only equivalent compilation artifacts."""
     counter = PostProcCounter()
     counter.register_callback(backend)
-    monkeypatch.setitem(SCHEDULE_VALUES, "prefer_instruction", instruction)
 
     @T.prim_func
     def kernel(A: T.Tensor((4, 128), T.float32), B: T.Tensor((4, 128), T.float32)):
@@ -211,29 +208,26 @@ def test_schedule_defaults_invalidate_kernel_cache(clean_cache_env, monkeypatch,
                     F[i] += 1
                 T.copy(F, B[k, 0])
 
-    func = kernel.with_attr("global_symbol", f"schedule_defaults_{uuid.uuid4().hex[:8]}")
+    func = kernel.with_attr("global_symbol", f"dials_{uuid.uuid4().hex[:8]}")
 
-    def compile_kernel():
-        return tilelang.compile(
-            func,
-            out_idx=[1],
-            target="cuda",
-            execution_backend=backend,
-        )
+    def factory():
+        return func
 
-    monkeypatch.setitem(SCHEDULE_VALUES, "num_stages", 2)
-    first = compile_kernel()
+    def compile_kernel(dials):
+        return tilelang.jit(out_idx=[1], target="cuda", execution_backend=backend, dials=dials)(factory)()
+
+    choices = {"prefer_instruction": instruction, "num_stages": 2}
+    first = compile_kernel({"schedule": choices})
     assert counter.count == 1
-    monkeypatch.setitem(SCHEDULE_VALUES, "num_stages", 3)
-    second = compile_kernel()
+    second = compile_kernel({"schedule": {**choices, "num_stages": 3}})
     assert counter.count == 2
     assert first._tilelang_cache_key != second._tilelang_cache_key
     assert ("cp_async_gs" in first.get_kernel_source()) == (instruction == "cp_async")
+    assert compile_kernel({"schedule": dict(reversed(choices.items()))}) is first
+    assert counter.count == 2
 
-    # Restoring the original defaults must find their existing disk artifact.
     _dispatch_map[backend]._memory_cache.clear()
-    monkeypatch.setitem(SCHEDULE_VALUES, "num_stages", 2)
-    restored = compile_kernel()
+    restored = compile_kernel({"schedule": choices})
     assert counter.count == 2
     assert restored._tilelang_cache_key == first._tilelang_cache_key
     assert restored.artifact is None

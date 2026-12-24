@@ -13,7 +13,6 @@ from testing.ascend._ir import calls, nodes
 
 @tilelang.jit(
     target="ascend",
-    pass_configs={tilelang.PassConfigKey.TIR_DISABLE_VECTORIZE: True},
 )
 def vselr_prefix_sum_kernel():
     @T.prim_func
@@ -48,7 +47,6 @@ def vselr_prefix_sum_kernel():
 
 @tilelang.jit(
     target="ascend",
-    pass_configs={tilelang.PassConfigKey.TIR_DISABLE_VECTORIZE: True},
 )
 def bound_buffer_load_kernel():
     @T.prim_func

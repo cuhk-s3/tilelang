@@ -1,4 +1,4 @@
-"""Compiler flags shared by TileLang's CUDA execution backends."""
+"""Per-kernel compiler options shared by TileLang's CUDA execution backends."""
 
 from __future__ import annotations
 
@@ -7,9 +7,64 @@ from typing import Any
 
 from tilelang.transform import PassConfigKey
 
-from . import ptxas
-from . import schedule as schedule
-from . import tir as tir
+from . import ptxas, schedule, tir
+
+
+def merge_dials(dials: Mapping[str, Mapping[str, Any]], pass_configs: Mapping[str, Any] | None = None) -> dict[str, Any]:
+    """Snapshot JIT dials as pass configs, with explicit pass configs taking precedence."""
+    if not isinstance(dials, Mapping):
+        raise TypeError("dials must be a mapping of compiler stages to options")
+    schemas = {"schedule": schedule.SCHEDULE_OPTIONS, "tir": tir.TIR_OPTIONS, "ptxas": ptxas.PTXAS_OPTIONS}
+    configs = {}
+    for stage, values in dials.items():
+        if stage not in schemas:
+            raise ValueError(f"Unknown dials stage {stage!r}; expected schedule, tir or ptxas")
+        if not isinstance(values, Mapping):
+            raise TypeError(f"dials.{stage} must be a mapping")
+        remaining = dict(values)
+        for key, names in schemas[stage].items():
+            if isinstance(names, str):
+                value = remaining.pop(names, None)
+                if value is not None:
+                    configs[key] = value
+            else:
+                fields = {}
+                for name in names:
+                    value = remaining.pop(name, None)
+                    if value is not None:
+                        fields[name] = value
+                if fields:
+                    configs[key] = fields
+        if remaining:
+            raise ValueError(f"Unknown option in dials.{stage}: {next(iter(remaining))!r}")
+
+    for key, value in (pass_configs or {}).items():
+        if key == "tl.UnrollLoop" and key in configs and isinstance(value, Mapping):
+            configs[key].update(value)
+        else:
+            configs[key] = value
+    configs.update(schedule.get_schedule_options(configs))
+    return configs
+
+
+def compile_options_cache_token(pass_configs: Mapping[str, Any] | None) -> tuple:
+    """Identify the effective dials in the JIT and autotuner's in-process caches."""
+    if not pass_configs:
+        return ()
+    options = schedule.get_schedule_options(pass_configs)
+    options.update(tir.get_tir_options(pass_configs))
+    for key in ptxas.PTXAS_OPTIONS:
+        value = pass_configs.get(key)
+        if value is not None:
+            options[key] = getattr(value, "value", value)
+    token = []
+    for key, value in options.items():
+        if isinstance(value, dict):
+            value = tuple(sorted(value.items()))
+        elif isinstance(value, list):
+            value = tuple(value)
+        token.append((key, value))
+    return tuple(token)
 
 
 def get_cuda_compile_flags(

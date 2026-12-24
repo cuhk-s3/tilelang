@@ -384,8 +384,7 @@ class AutoTuner:
             "compile_args": hash(self.compile_args),
             "profile_args": hash(self.profile_args),
         }
-        # A cached tuning result includes a compiled kernel. Track the same
-        # compiler defaults as the kernel cache, including CUDA PTXAS settings.
+        # A cached tuning result includes a compiled kernel. Track its toolchain.
         if self._backend_context is not None:
             toolchain = self._backend_context.toolchain_stamp(self.compile_args.pass_configs)
             if toolchain:
@@ -1309,7 +1308,7 @@ class AutoTuneImpl(Generic[_P, _T]):
         return autotuner
 
     def __call__(self, *args: _P.args, **kwargs: _P.kwargs) -> JITKernel | _T:
-        from tilelang.cuda.compile_options.schedule import schedule_cache_token
+        from tilelang.cuda.compile_options import compile_options_cache_token
 
         return_kernel = kwargs.pop("__return_kernel", False)
 
@@ -1329,7 +1328,7 @@ class AutoTuneImpl(Generic[_P, _T]):
             norm_args = _normalize_value(args, sort_dict_items=True)
             norm_kwargs = _normalize_value(kwargs, sort_dict_items=True)
         kernel_parameters = (norm_args, norm_kwargs)
-        key = (kernel_parameters, schedule_cache_token(self.jit_impl.pass_configs))
+        key = (kernel_parameters, compile_options_cache_token(self.jit_impl.pass_configs))
         if key not in self._tuner_cache:
 
             def jit_elaborate(**config_arg):

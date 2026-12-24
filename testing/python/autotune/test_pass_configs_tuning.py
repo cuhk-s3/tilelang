@@ -14,14 +14,14 @@ def _get_test_configs():
     block_M = [64, 128]
     block_N = [64, 128]
     block_K = [64, 128]
-    lower_ldgstg = [True, False]
-    _configs = list(itertools.product(block_M, block_N, block_K, lower_ldgstg))
+    async_copy = [True, False]
+    _configs = list(itertools.product(block_M, block_N, block_K, async_copy))
     return [
         {
             "block_M": c[0],
             "block_N": c[1],
             "block_K": c[2],
-            "pass_configs": {PassConfigKey.TL_ENABLE_LOWER_LDGSTG: c[3]},
+            "pass_configs": {PassConfigKey.TL_ENABLE_ASYNC_COPY: c[3]},
         }
         for c in _configs
     ]
@@ -40,7 +40,7 @@ def _get_test_configs_mixed():
                 "block_M": bm,
                 "block_N": bn,
                 "block_K": bk,
-                "pass_configs": {PassConfigKey.TL_ENABLE_LOWER_LDGSTG: True},
+                "pass_configs": {PassConfigKey.TL_ENABLE_ASYNC_COPY: True},
             }
         )
         # Some configs without pass_configs (use global default)
@@ -137,7 +137,7 @@ def test_autotune_pass_configs_merge_with_global():
     kernel = _make_matmul_kernel(M, N, K)
 
     # Global pass_configs set via set_compile_args
-    global_pass_configs = {PassConfigKey.TL_ENABLE_LOWER_LDGSTG: False}
+    global_pass_configs = {PassConfigKey.TL_ENABLE_ASYNC_COPY: False}
 
     configs = _get_test_configs()
 
@@ -200,7 +200,7 @@ def test_autotune_decorator_pass_configs_override_jit_global():
     configs = _get_test_configs_mixed()
 
     @autotune(configs=configs, warmup=1, rep=3, skip_check=True, supply_type=tilelang.TensorSupplyType.Integer)
-    @tilelang.jit(out_idx=[-1], pass_configs={PassConfigKey.TL_ENABLE_LOWER_LDGSTG: False})
+    @tilelang.jit(out_idx=[-1], pass_configs={PassConfigKey.TL_ENABLE_ASYNC_COPY: False})
     def matmul_kernel(M, N, K, block_M=64, block_N=64, block_K=64):
 
         @T.prim_func

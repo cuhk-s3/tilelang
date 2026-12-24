@@ -6,10 +6,7 @@ import tilelang.testing
 import torch
 
 
-PASS_CONFIGS = {tilelang.PassConfigKey.TIR_DISABLE_VECTORIZE: True}
-
-
-@tilelang.jit(target="ascend", pass_configs=PASS_CONFIGS)
+@tilelang.jit(target="ascend")
 def mutable_buffer_load_cast_kernel():
     @T.prim_func
     def main(dst: T.Tensor((4,), T.float16)) -> None:
@@ -28,7 +25,7 @@ def mutable_buffer_load_cast_kernel():
     return main
 
 
-@tilelang.jit(target="ascend", pass_configs=PASS_CONFIGS)
+@tilelang.jit(target="ascend")
 def mutable_scalarized_store_kernel():
     @T.prim_func
     def main(dst: T.Tensor((6,), T.float32)) -> None:
@@ -46,7 +43,7 @@ def mutable_scalarized_store_kernel():
     return main
 
 
-@tilelang.jit(target="ascend", pass_configs=PASS_CONFIGS)
+@tilelang.jit(target="ascend")
 def mutable_nested_buffer_load_kernel():
     @T.prim_func
     def main(dst: T.Tensor((6,), T.float32)) -> None:
@@ -66,7 +63,7 @@ def mutable_nested_buffer_load_kernel():
     return main
 
 
-@tilelang.jit(target="ascend", pass_configs=PASS_CONFIGS)
+@tilelang.jit(target="ascend")
 def overlapping_scalarized_store_kernel():
     @T.prim_func
     def main(dst: T.Tensor((6,), T.float32)) -> None:

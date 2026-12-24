@@ -13,7 +13,7 @@ from tilelang.env import env
 from tilelang.transform import PassConfigKey
 
 from . import codegen, execution_backend, pipeline
-from .compile_options import get_cuda_compile_flags, ptxas
+from .compile_options import get_cuda_compile_flags
 
 _CUDA_GLOBAL_KERNEL_PATTERN = re.compile(r'(?:extern\s+"C"\s+)?__global__\s+void\s+(?:__launch_bounds__\([^\)]*\)\s+)?(\w+)')
 
@@ -74,15 +74,7 @@ def _cuda_compiler_module(execution_backend: str = "tvm_ffi", pass_config: Mappi
 
 
 def _cuda_toolchain_stamp(execution_backend: str, pass_config: Mapping[str, object]) -> dict[str, str]:
-    # Kernel cache lookup precedes device compilation, so it cannot see the
-    # final option list. Include defaults that aren't already in pass_config.
-    stamp = _cuda_compiler_module(execution_backend, pass_config).toolchain_stamp()
-    defaults = {
-        key: str(ptxas.PTXAS_VALUES[name])
-        for key, name in ptxas.PTXAS_OPTIONS.items()
-        if key not in pass_config and ptxas.PTXAS_VALUES[name] is not None
-    }
-    return {**stamp, **defaults}
+    return _cuda_compiler_module(execution_backend, pass_config).toolchain_stamp()
 
 
 def tilelang_callback_cuda_compile(code, target, pass_config=None):

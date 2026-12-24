@@ -195,8 +195,8 @@ def test_nonzero_min_loop_execution(decouple, index_dtype, start, extent, values
         mod = tilelang.transform.LegalizeVectorizedLoop()(mod)
         mod = tilelang.transform.LowerOpaqueBlock()(mod)
     # Execute the legalized domains with scalar C codegen.
-    with tvm.transform.PassContext(config={"tirx.disable_vectorize": True}):
-        executable = tvm.compile(mod["main"], target="c").jit(options=["-std=c++17"])
+    mod = tilelang.transform.VectorizeLoop(enable_vectorize=False)(mod)
+    executable = tvm.compile(mod["main"], target="c").jit(options=["-std=c++17"])
     output = tvm.runtime.tensor(np.full(8, -1, dtype="float32"))
     executable["main"](output)
     expected = np.full(8, -1, dtype="float32")

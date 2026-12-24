@@ -225,8 +225,8 @@ def fp4_fp8_kernel(elements, lanes, via_fp32):
     @T.prim_func
     def main(A: T.Tensor((elements,), "float4_e2m1fn"), B: T.Tensor((elements,), "float8_e4m3fn")):
         with T.Kernel(elements // tile, threads=128) as block:
-            for i in T.Parallel(tile):
-                index = block * tile + i
+            for i in T.vectorized(lanes):
+                index = block * tile + T.get_thread_binding() * lanes + i
                 B[index] = to_fp8(A[index])
 
     return main
@@ -240,7 +240,7 @@ def fp4_fp8_kernel(elements, lanes, via_fp32):
 def test_fp4_fp8_exact(lanes, via_fp32):
     # Every four-nibble word exercises magnitude, sign, and lane ordering.
     elements = 65536 * 4
-    kernel = tilelang.compile(fp4_fp8_kernel(elements, lanes, via_fp32), pass_configs={"tirx.disable_vectorize": lanes == 1})
+    kernel = tilelang.compile(fp4_fp8_kernel(elements, lanes, via_fp32))
     # The vectorizer splits wider casts into four-lane chunks.
     assert fp4_to_fp8_helper(min(lanes, 4)) in kernel.get_kernel_source()
     words = torch.arange(65536, dtype=torch.int32, device="cuda")[:, None]

@@ -1,45 +1,38 @@
 import pytest
 
 from tilelang import tvm
-from tilelang.cuda.compile_options.schedule import SCHEDULE_VALUES, get_schedule_options, schedule_cache_token
-from tilelang.cuda.compile_options.tir import TIR_VALUES, get_tir_options
+from tilelang.cuda.compile_options import compile_options_cache_token, merge_dials
+from tilelang.cuda.compile_options.schedule import get_schedule_options
+from tilelang.cuda.compile_options.tir import get_tir_options
 from tilelang.transform.pass_config import normalize_pass_configs
 
 
-def test_kernel_pass_config_defaults_reach_pass_context(monkeypatch):
-    monkeypatch.setitem(TIR_VALUES, "layout_cost_model", "io-aware")
-    monkeypatch.setitem(TIR_VALUES, "enable_async_copy", False)
-    monkeypatch.setitem(TIR_VALUES, "disable_vectorize", True)
-    monkeypatch.setitem(TIR_VALUES, "enable_lower_ldgstg", True)
-    monkeypatch.setitem(TIR_VALUES, "disable_loop_unswitching", False)
-    monkeypatch.setitem(TIR_VALUES, "auto_max_step", 64)
-
-    normalized = normalize_pass_configs(None)
+def test_tir_dials_reach_pass_context():
+    options = {"layout_cost_model": "io-aware", "enable_async_copy": False, "auto_max_step": 64, "unroll_local_access": 1}
+    normalized = normalize_pass_configs(merge_dials({"tir": options}))
     assert normalized["tl.layout_cost_model"] == "io-aware"
     assert normalized["tl.enable_async_copy"] is False
-    assert normalized["tirx.disable_vectorize"] is True
-    assert normalized["tl.enable_lower_ldgstg"] is True
-    assert normalized["tl.disable_loop_unswitching"] is False
-    assert normalized["tl.UnrollLoop"]["auto_max_step"] == 64
+    assert normalized["tl.UnrollLoop"] == {"auto_max_step": 64, "unroll_local_access": 1}
 
     with tvm.transform.PassContext(config=normalized) as ctx:
         assert normalized.keys() <= ctx.config.keys()
         options = get_tir_options(ctx.config)
-        assert options["tl.enable_lower_ldgstg"] is True
+        assert options["tl.enable_async_copy"] is False
         assert options["tl.UnrollLoop"]["auto_max_step"] == 64
+        assert options["tl.UnrollLoop"]["unroll_local_access"] == 1
 
 
-def test_explicit_kernel_pass_config_overrides_managed_default(monkeypatch):
-    key = "tl.enable_lower_ldgstg"
-    monkeypatch.setitem(TIR_VALUES, "enable_lower_ldgstg", True)
-    monkeypatch.setitem(TIR_VALUES, "auto_max_step", 64)
-    monkeypatch.setitem(TIR_VALUES, "auto_max_depth", 2)
-
-    normalized = normalize_pass_configs({key: False, "tl.UnrollLoop": {"auto_max_depth": 1}})
+def test_explicit_kernel_pass_config_overrides_dials():
+    key = "tl.enable_async_copy"
+    dials = {"tir": {"enable_async_copy": True, "auto_max_step": 64, "auto_max_extent": 2}}
+    explicit = {key: False, "tl.UnrollLoop": {"auto_max_extent": 1}}
+    normalized = normalize_pass_configs(merge_dials(dials, explicit))
 
     assert normalized[key] is False
     assert normalized["tl.UnrollLoop"]["auto_max_step"] == 64
-    assert normalized["tl.UnrollLoop"]["auto_max_depth"] == 1
+    assert normalized["tl.UnrollLoop"]["auto_max_extent"] == 1
+    assert explicit["tl.UnrollLoop"] == {"auto_max_extent": 1}
+    assert dials["tir"]["auto_max_extent"] == 2
 
 
 def test_layout_selection_uses_compiler_defaults(monkeypatch):
@@ -53,9 +46,8 @@ def test_layout_selection_uses_compiler_defaults(monkeypatch):
     assert normalize_pass_configs(explicit)["tl.layout_cost_model"] == "register-count"
 
 
-def test_schedule_defaults_reach_pass_context(monkeypatch):
-    monkeypatch.setitem(SCHEDULE_VALUES, "num_stages", 3)
-    normalized = normalize_pass_configs(None)
+def test_schedule_dials_reach_pass_context():
+    normalized = normalize_pass_configs(merge_dials({"schedule": {"num_stages": 3}}))
     assert normalized["tl.num_stages"] == 3
     with tvm.transform.PassContext(config=normalized):
         config = tvm.transform.PassContext.current().config
@@ -63,22 +55,21 @@ def test_schedule_defaults_reach_pass_context(monkeypatch):
         assert get_schedule_options(config)["tl.num_stages"] == 3
 
 
-def test_explicit_schedule_config_overrides_default(monkeypatch):
-    monkeypatch.setitem(SCHEDULE_VALUES, "num_stages", 3)
+def test_explicit_schedule_config_overrides_dial():
     config = {"tl.num_stages": 0}
-    assert normalize_pass_configs(config)["tl.num_stages"] == 0
+    assert merge_dials({"schedule": {"num_stages": 3}}, config)["tl.num_stages"] == 0
     assert config == {"tl.num_stages": 0}
-    normalized = normalize_pass_configs({"tl.num_stages": None})
-    assert normalized["tl.num_stages"] == 3
-    assert normalize_pass_configs(normalized) == normalized
-    monkeypatch.setitem(SCHEDULE_VALUES, "num_stages", None)
     normalized = normalize_pass_configs({"tl.num_stages": None})
     assert "tl.num_stages" not in normalized
     assert normalize_pass_configs(normalized) == normalized
 
 
-def test_schedule_choices_round_trip_through_pass_context(monkeypatch):
-    defaults = {
+def test_schedule_choices_round_trip_through_pass_context():
+    choices = {
+        "num_stages": 2,
+        "coalesced_width": 8,
+        "prefer_instruction": "sync",
+        "gemm_warp_policy": 1,
         "pipeline_stage": (0, 0, 1),
         "pipeline_order": [1, 0, 2],
         "tile_grouping": 8,
@@ -93,33 +84,25 @@ def test_schedule_choices_round_trip_through_pass_context(monkeypatch):
         "buffer_versions": 3,
         "per_buffer_cache_policy": {"A": "evict_first", "B": "evict_last"},
     }
-    for key, value in defaults.items():
-        monkeypatch.setitem(SCHEDULE_VALUES, key, value)
-    normalized = normalize_pass_configs({"tl.buffer_reuse": "standard", "tl.loop_fusion": False})
+    explicit = {"tl.buffer_reuse": "standard", "tl.loop_fusion": False}
+    normalized = normalize_pass_configs(merge_dials({"schedule": choices}, explicit))
     with tvm.transform.PassContext(config=normalized) as ctx:
         options = get_schedule_options(ctx.config)
-        assert options == get_schedule_options(normalized)
-        assert options["tl.pipeline_stage"] == [0, 0, 1]
-        assert options["tl.pipeline_order"] == [1, 0, 2]
-        assert options["tl.tile_grouping"] == 8
-        assert options["tl.synchronization"] == "conservative"
-        assert options["tl.buffer_reuse"] == "standard"
-        assert options["tl.loop_fusion"] is False
-        assert options["tl.hoist_invariant_load"] is True
-        assert options["tl.buffer_versions"] == 3
-        assert options["tl.per_buffer_cache_policy"] == defaults["per_buffer_cache_policy"]
+        expected = {f"tl.{name}": value for name, value in choices.items()}
+        expected["tl.pipeline_stage"] = [0, 0, 1]
+        assert options == {**expected, **explicit}
 
 
-def test_cache_policy_snapshot(monkeypatch):
+def test_cache_policy_snapshot():
     policies = {"A": "evict_first", "B": "evict_last"}
-    monkeypatch.setitem(SCHEDULE_VALUES, "per_buffer_cache_policy", policies)
-    normalized = normalize_pass_configs(None)
-    token = schedule_cache_token()
+    dials = {"schedule": {"per_buffer_cache_policy": policies}}
+    normalized = merge_dials(dials)
+    token = compile_options_cache_token(normalized)
     cache = {token: "original"}
-    assert cache[schedule_cache_token({"tl.per_buffer_cache_policy": dict(reversed(policies.items()))})] == "original"
+    assert cache[compile_options_cache_token({"tl.per_buffer_cache_policy": dict(reversed(policies.items()))})] == "original"
     policies["A"] = "evict_normal"
-    assert schedule_cache_token() not in cache
-    assert schedule_cache_token(normalized) == token
+    assert compile_options_cache_token(merge_dials(dials)) not in cache
+    assert compile_options_cache_token(normalized) == token
     assert normalize_pass_configs({"tl.per_buffer_cache_policy": {}})["tl.per_buffer_cache_policy"] == {}
 
 
@@ -155,12 +138,11 @@ def test_invalid_schedule_choices(config):
         normalize_pass_configs(config)
 
 
-def test_schedule_defaults_change_tuning_cache_identity(monkeypatch):
+@pytest.mark.parametrize("stage, name", [("schedule", "num_stages"), ("tir", "auto_max_step"), ("ptxas", "opt-level")])
+def test_dials_change_tuning_cache_identity(stage, name):
     from tilelang.autotuner.param import CompileArgs
 
-    args = CompileArgs(target="cuda")
-    monkeypatch.setitem(SCHEDULE_VALUES, "num_stages", 2)
-    first = hash(args)
-    monkeypatch.setitem(SCHEDULE_VALUES, "num_stages", 3)
-    assert hash(args) != first
-    assert hash(CompileArgs(target="cuda", pass_configs={"tl.num_stages": 2})) == first
+    first = merge_dials({stage: {name: 2}})
+    second = merge_dials({stage: {name: 3}})
+    assert compile_options_cache_token(first) != compile_options_cache_token(second)
+    assert hash(CompileArgs(target="cuda", pass_configs=first)) != hash(CompileArgs(target="cuda", pass_configs=second))

@@ -1,20 +1,12 @@
 /*!
  * \file lower_ldg_stg.cc
- * \brief Lower Ramp-based global memory load/store to ldg/stg intrinsics
+ * \brief Lower eligible predicated global memory accesses to ldg/stg intrinsics
  *
- * This pass transforms vectorized global memory loads and stores (using Ramp
- * indices) into explicit ldg32/64/128/256 and stg32/64/128/256 intrinsics for
- * better codegen.
+ * Scalar and vectorized accesses use ldg32/64/128/256 and stg32/64/128/256
+ * intrinsics. Non-predicated accesses retain their existing representation.
  *
- * Key behaviors:
- * 1. Converts Ramp-based global BufferLoad to ldg intrinsics
- * 2. Converts Ramp-based global BufferStore to stg intrinsics
- * 3. Supports predicated loads (if_then_else with else=0)
- * 4. Supports predicated stores (if_then_else with empty then case)
- * 5. Only enabled for CUDA targets
- *
- * Eligible predicated accesses are lowered automatically. The
- * tl.enable_lower_ldgstg option also enables non-predicated accesses.
+ * The pass supports zero-filling predicated loads and stores guarded by an if
+ * statement. It only runs for CUDA targets outside the CuTeDSL backend.
  */
 
 #include "support/check.h"
@@ -39,58 +31,6 @@ using namespace ffi;
 
 class LowerLDGSTGRewriter : public StmtExprMutator {
 public:
-  explicit LowerLDGSTGRewriter(bool enable_non_predicated)
-      : enable_non_predicated_(enable_non_predicated) {}
-
-  Stmt VisitStmt_(const BufferStoreNode *store) final {
-    // Skip if non-predicated lowering is disabled
-    if (!enable_non_predicated_) {
-      return StmtExprMutator::VisitStmt_(store);
-    }
-
-    // Only handle global memory stores
-    if (store->buffer.scope() != "global") {
-      return StmtExprMutator::VisitStmt_(store);
-    }
-
-    // Assume buffer has been flattened by FlattenBuffer pass
-    ICHECK(store->indices.size() == 1)
-        << "Expected flattened buffer with single index, but got "
-        << store->indices.size() << " indices for buffer "
-        << store->buffer->name;
-
-    // Check if this is a Ramp-based store (vectorized)
-    if (store->indices[0]->IsInstance<RampNode>()) {
-      auto ramp = store->indices[0].as<RampNode>();
-      // Check if stride is 1 (contiguous access)
-      if (auto stride_imm = ramp->stride.as<IntImmNode>()) {
-        if (stride_imm->value == 1) {
-          // Get lanes from the index dtype
-          int lanes = store->indices[0]->dtype.lanes();
-          // Use bits() to correctly handle sub-byte types like float4_e2m1fn
-          int total_bits = lanes * store->buffer->dtype.bits();
-
-          // Check for supported vector widths (32/64/128/256 bits)
-          if (total_bits == 32 || total_bits == 64 || total_bits == 128 ||
-              total_bits == 256) {
-            return LowerToSTG(store, ramp->base, total_bits);
-          }
-        }
-      }
-    } else {
-      // Single element store (non-Ramp)
-      int bits = store->buffer->dtype.bits();
-      if (bits == 32 || bits == 64 || bits == 128 || bits == 256) {
-        return LowerToSTG(store, store->indices[0], bits);
-      }
-    }
-
-    // Check if store value is an if_then_else with empty then case (predicated
-    // store) This pattern appears as: if (pred) { store } which gets lowered to
-    // BufferStore with if_then_else in the IfThenElse statement handling
-    return StmtExprMutator::VisitStmt_(store);
-  }
-
   Stmt VisitStmt_(const IfThenElseNode *if_stmt) final {
     // Check for predicated store pattern:
     // if (pred) { } else { BufferStore(...) }
@@ -168,14 +108,8 @@ public:
       return StmtExprMutator::VisitExpr_(load);
     }
 
-    // Check if we're in a predicated context (from IfThenElse store pattern)
-    // In this case, we need to use predicated load regardless of
-    // enable_non_predicated_
-    bool use_predicated = current_predicate_.defined();
-
-    // Skip if non-predicated lowering is disabled and we're not in predicated
-    // context
-    if (!enable_non_predicated_ && !use_predicated) {
+    // Loads in a predicated store value must retain its guard.
+    if (!current_predicate_.defined()) {
       return StmtExprMutator::VisitExpr_(load);
     }
 
@@ -198,11 +132,8 @@ public:
           // Check for supported vector widths (32/64/128/256 bits)
           if (total_bits == 32 || total_bits == 64 || total_bits == 128 ||
               total_bits == 256) {
-            if (use_predicated) {
-              return LowerToLDGPredicated(load, ramp->base, total_bits,
-                                          current_predicate_.value());
-            }
-            return LowerToLDG(load, ramp->base, total_bits);
+            return LowerToLDGPredicated(load, ramp->base, total_bits,
+                                        current_predicate_.value());
           }
         }
       }
@@ -210,11 +141,8 @@ public:
       // Single element load (non-Ramp)
       int bits = load->buffer->dtype.bits();
       if (bits == 32 || bits == 64 || bits == 128 || bits == 256) {
-        if (use_predicated) {
-          return LowerToLDGPredicated(load, load->indices[0], bits,
-                                      current_predicate_.value());
-        }
-        return LowerToLDG(load, load->indices[0], bits);
+        return LowerToLDGPredicated(load, load->indices[0], bits,
+                                    current_predicate_.value());
       }
     }
 
@@ -291,7 +219,6 @@ public:
   }
 
 private:
-  bool enable_non_predicated_{false};
   ffi::Optional<PrimExpr>
       current_predicate_; // Track predicate context for nested loads
 
@@ -313,40 +240,6 @@ private:
                            int access_mask) {
     // access_mask: 1 = read, 2 = write
     return buffer.access_ptr(access_mask, DataType::Handle(), 1, base);
-  }
-
-  // Lower a BufferLoad to ldg intrinsic
-  PrimExpr LowerToLDG(const BufferLoadNode *load, const PrimExpr &base,
-                      int bits) {
-    PrimExpr ptr = CreateAccessPtr(load->buffer, base, 1);
-
-    DataType ret_dtype;
-    Op ldg_op;
-    if (bits == 32) {
-      ret_dtype = DataType::UInt(32);
-      ldg_op = ldg32();
-    } else if (bits == 64) {
-      ret_dtype = DataType::UInt(32, 2);
-      ldg_op = ldg64();
-    } else if (bits == 128) {
-      ret_dtype = DataType::UInt(32, 4);
-      ldg_op = ldg128();
-    } else if (bits == 256) {
-      ret_dtype = DataType::UInt(32, 8);
-      ldg_op = ldg256();
-    } else {
-      LOG(FATAL) << "Unsupported bit width for ldg: " << bits;
-      return PrimExpr();
-    }
-
-    // Create ldg call
-    PrimExpr ldg_result = Call(ret_dtype, ldg_op, {ptr});
-
-    // Reinterpret to the original dtype if needed
-    if (load->dtype != ret_dtype) {
-      return Call(load->dtype, builtin::reinterpret(), {ldg_result});
-    }
-    return ldg_result;
   }
 
   // Lower a predicated BufferLoad to ldg intrinsic
@@ -382,48 +275,6 @@ private:
       return Call(load->dtype, builtin::reinterpret(), {ldg_result});
     }
     return ldg_result;
-  }
-
-  // Lower a BufferStore to stg intrinsic
-  Stmt LowerToSTG(const BufferStoreNode *store, const PrimExpr &base,
-                  int bits) {
-    PrimExpr ptr = CreateAccessPtr(store->buffer, base, 2);
-
-    // Get the value to store
-    PrimExpr value = this->VisitExpr(store->value);
-
-    // Reinterpret value to uint32xN if needed
-    DataType store_dtype;
-    const Op *stg_op;
-    switch (bits) {
-    case 32:
-      store_dtype = DataType::UInt(32);
-      stg_op = &stg32();
-      break;
-    case 64:
-      store_dtype = DataType::UInt(32, 2);
-      stg_op = &stg64();
-      break;
-    case 128:
-      store_dtype = DataType::UInt(32, 4);
-      stg_op = &stg128();
-      break;
-    case 256:
-      store_dtype = DataType::UInt(32, 8);
-      stg_op = &stg256();
-      break;
-    default:
-      LOG(FATAL) << "Unsupported bit width for stg: " << bits;
-      return Stmt();
-    }
-
-    // Reinterpret value if dtype doesn't match
-    if (value.dtype() != store_dtype) {
-      value = Call(store_dtype, builtin::reinterpret(), {value});
-    }
-
-    // Create stg call
-    return Evaluate(Call(DataType::Handle(), *stg_op, {ptr, value}));
   }
 
   // Lower a predicated BufferStore to stg intrinsic
@@ -479,7 +330,7 @@ private:
 using namespace tirx::transform;
 
 tvm::transform::Pass LowerLDGSTG() {
-  auto pass_func = [=](PrimFunc f, const IRModule &m, const PassContext &ctx) {
+  auto pass_func = [=](PrimFunc f, const IRModule &m, const PassContext &) {
     // Check if target is CUDA
     auto target_opt = f->GetAttr<Target>(tvm::attr::kTarget);
     if (!target_opt.defined()) {
@@ -497,10 +348,8 @@ tvm::transform::Pass LowerLDGSTG() {
       return f;
     }
 
-    bool enable_non_predicated =
-        ctx->GetConfig<Bool>(kEnableLowerLDGSTG, Bool(false)).value();
     auto *n = f.CopyOnWrite();
-    n->body = LowerLDGSTGRewriter(enable_non_predicated)(n->body);
+    n->body = LowerLDGSTGRewriter()(n->body);
     return f;
   };
   return CreatePrimFuncPass(pass_func, 0, "tl.LowerLDGSTG", {});

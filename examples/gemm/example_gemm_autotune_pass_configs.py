@@ -29,17 +29,17 @@ def get_configs():
     block_K = [32]
     num_stages = [1, 2]
     thread_num = [128]
-    lower_ldgstg = [True, False]
+    async_copy = [True, False]
 
     configs = []
-    for bm, bn, bk, ns, tn, enable_ldgstg in itertools.product(block_M, block_N, block_K, num_stages, thread_num, lower_ldgstg):
+    for bm, bn, bk, ns, tn, enable_async_copy in itertools.product(block_M, block_N, block_K, num_stages, thread_num, async_copy):
         config = {
             "block_M": bm,
             "block_N": bn,
             "block_K": bk,
             "num_stages": ns,
             "thread_num": tn,
-            "pass_configs": {PassConfigKey.TL_ENABLE_LOWER_LDGSTG: enable_ldgstg},
+            "pass_configs": {PassConfigKey.TL_ENABLE_ASYNC_COPY: enable_async_copy},
         }
         configs.append(config)
     return configs

@@ -98,14 +98,13 @@ def FuseMBarrierArriveExpectTx():
 
 
 def LowerLDGSTG():
-    """Lower Ramp-based global memory load/store to ldg/stg intrinsics.
+    """Lower eligible predicated global memory accesses to ldg/stg intrinsics.
 
-    This pass transforms vectorized global memory loads and stores (using Ramp indices)
-    into explicit ldg32/64/128/256 and stg32/64/128/256 intrinsics for better codegen.
+    Scalar and vectorized accesses use ldg32/64/128/256 and stg32/64/128/256
+    intrinsics. Non-predicated accesses retain their existing representation.
 
-    Key behaviors:
-    - Converts Ramp-based global BufferLoad to ldg intrinsics
-    - Converts Ramp-based global BufferStore to stg intrinsics
+    The pass handles the following cases.
+
     - Supports predicated loads (if_then_else with else=0)
     - Supports predicated stores (if in then case)
     - Skips loads in async scope (will be lowered to cp.async)
