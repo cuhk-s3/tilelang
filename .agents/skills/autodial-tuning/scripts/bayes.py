@@ -23,7 +23,7 @@ def _value_key(value: Any) -> str:
 
 
 class BayesianOptimizer:
-    """Use a Gaussian-process surrogate and expected improvement on a finite space."""
+    """Use a Gaussian-process surrogate mean on a finite space."""
 
     def __init__(self, dimensions: list[Dimension], *, seed: int = 0, candidate_count: int = 512) -> None:
         try:
@@ -91,19 +91,10 @@ class BayesianOptimizer:
                 / (2.0 * length_scale**2)
             )
             mean = cross @ alpha
-            solved_cross = np.linalg.solve(kernel, cross.T).T
-            variance = 1.0 - np.sum(cross * solved_cross, axis=1)
         except np.linalg.LinAlgError:
             return candidates[int(self.rng.integers(len(candidates)))]
 
-        sigma = np.sqrt(np.maximum(variance, 1e-12))
-        best = float(np.min(y_observed))
-        improvement = best - mean
-        z = improvement / sigma
-        cdf = np.asarray([0.5 * (1.0 + math.erf(value / math.sqrt(2.0))) for value in z])
-        pdf = np.exp(-0.5 * z**2) / math.sqrt(2.0 * math.pi)
-        expected_improvement = improvement * cdf + sigma * pdf
-        return candidates[int(np.argmax(expected_improvement))]
+        return candidates[int(np.argmin(mean))]
 
     def observe(self, point: dict[str, Any], objective: float) -> None:
         key = self._point_key(point)

@@ -31,6 +31,11 @@ class Evaluation:
 
 
 def hardware_info() -> dict[str, Any]:
+    repo_root = Path(__file__).resolve()
+    while repo_root != repo_root.parent and not (repo_root / "tilelang/cuda/compile_options/ptxas.py").is_file():
+        repo_root = repo_root.parent
+    if (repo_root / "tilelang/cuda/compile_options/ptxas.py").is_file():
+        sys.path.insert(0, str(repo_root))
     try:
         import torch
         import tilelang
@@ -77,6 +82,12 @@ def evaluate(
         environment = os.environ.copy()
         environment["AUTODIAL_CONFIG_JSON"] = json.dumps(config, sort_keys=True)
         environment["PYTHONUNBUFFERED"] = "1"
+        environment["AUTODIAL_BENCHMARK_ONLY"] = "1"
+        current_pythonpath = environment.get("PYTHONPATH")
+        pythonpath = [str(repo_root)]
+        if current_pythonpath:
+            pythonpath.append(current_pythonpath)
+        environment["PYTHONPATH"] = os.pathsep.join(pythonpath)
         process = None
         try:
             process = subprocess.run(

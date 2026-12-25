@@ -1,4 +1,4 @@
-"""Generate and run staged Bayesian tuning for TileLang CUDA examples."""
+"""Generate standalone staged Bayesian tuning wrappers for TileLang CUDA examples."""
 
 from __future__ import annotations
 
@@ -165,10 +165,25 @@ from pathlib import Path
 
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
+SCRIPTS_DIR = REPO_ROOT / ".agents/skills/autodial-tuning/scripts"
 SOURCE_FILE = (REPO_ROOT / {source_value!r}).resolve()
+OPERATOR = {operator!r}
 ENTRYPOINT = {selected_entrypoint!r}
 PIPELINE_LENGTH = {selected_pipeline_length}
 BUFFER_NAMES = {tuple(selected_buffers)!r}
+ROUNDS = {{"ptxas": 20, "tir": 40, "schedule": 60}}
+REPEATS = 3
+TIMEOUT_SECONDS = 300.0
+SEED = 0
+
+
+sys.path.insert(0, str(REPO_ROOT))
+sys.path.insert(0, str(SCRIPTS_DIR))
+_current_pythonpath = os.environ.get("PYTHONPATH")
+_pythonpath = [str(REPO_ROOT)]
+if _current_pythonpath:
+    _pythonpath.append(_current_pythonpath)
+os.environ["PYTHONPATH"] = os.pathsep.join(_pythonpath)
 
 
 # AUTODIAL_CONFIG_START
@@ -197,9 +212,32 @@ def main(dials=None):
     return function(dials=_active_config() if dials is None else dials)
 
 
-if __name__ == "__main__":
+def _run_benchmark():
     latency = main()
     print(f"AUTODIAL_LATENCY_MS={{float(latency):.9f}}")
+
+
+def _run_tuning():
+    from autodial import tune
+
+    tune(
+        OPERATOR,
+        Path(__file__).resolve(),
+        root=REPO_ROOT,
+        pipeline_length=PIPELINE_LENGTH,
+        buffer_names=BUFFER_NAMES,
+        rounds=ROUNDS,
+        repeats=REPEATS,
+        timeout=TIMEOUT_SECONDS,
+        seed=SEED,
+    )
+
+
+if __name__ == "__main__":
+    if os.environ.get("AUTODIAL_BENCHMARK_ONLY") == "1":
+        _run_benchmark()
+    else:
+        _run_tuning()
 '''
     output.write_text(wrapper)
     return output
@@ -458,6 +496,7 @@ def _add_common_tuning_arguments(parser: argparse.ArgumentParser) -> None:
 
 def main(argv: list[str] | None = None) -> None:
     root = repo_root()
+    sys.path.insert(0, str(root))
     parser = argparse.ArgumentParser(description=__doc__)
     subparsers = parser.add_subparsers(dest="command", required=True)
 
