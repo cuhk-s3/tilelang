@@ -353,18 +353,28 @@ def flashattn_bwd_split(batch, heads, seq_len, dim_qk, dim_v, is_causal, block_M
     return flash_bwd
 
 
+def _with_dials(factory, dials):
+    if dials is None:
+        return factory
+    return tilelang.jit(dials=dials, out_idx=factory.out_idx, pass_configs=factory.pass_configs)(factory.func.orig_func)
+
+
 @torch.compile
 class _attention(torch.autograd.Function):
     @staticmethod
-    def forward(ctx, q, k, v, causal, groups=1, use_atomic=True):
+    def forward(ctx, q, k, v, causal, groups=1, use_atomic=True, dials=None):
         BATCH, N_CTX, H, D_HEAD_QK = q.shape
         D_HEAD_V = v.shape[-1]
         block_M, block_N, threads = get_fwd_configs()
-        mod = flashattn_fwd(BATCH, H, N_CTX, D_HEAD_QK, D_HEAD_V, causal, block_M, block_N, groups, threads=threads)
+        forward = _with_dials(flashattn_fwd, dials)
+        mod = forward(BATCH, H, N_CTX, D_HEAD_QK, D_HEAD_V, causal, block_M, block_N, groups, threads=threads)
         o, lse = mod(q, k, v)
         ctx.save_for_backward(q, k, v, o, lse)
         ctx.causal = causal
         ctx.use_atomic = use_atomic
+        ctx.preprocess = _with_dials(flashattn_bwd_preprocess, dials)
+        ctx.postprocess = _with_dials(flashattn_bwd_postprocess, dials)
+        ctx.backward_kernel = _with_dials(flashattn_bwd_atomic_add if use_atomic else flashattn_bwd_split, dials)
         return o
 
     @staticmethod
@@ -384,14 +394,14 @@ class _attention(torch.autograd.Function):
 
         do, q, k, v, o = [maybe_contiguous(x) for x in (do, q, k, v, o)]
         block_M, block_N, threads = get_bwd_configs()
-        mod_prep = flashattn_bwd_preprocess(BATCH, H, N_CTX, D_HEAD_V)
-        mod_post = flashattn_bwd_postprocess(BATCH, H, N_CTX, D_HEAD_QK)
+        mod_prep = ctx.preprocess(BATCH, H, N_CTX, D_HEAD_V)
+        mod_post = ctx.postprocess(BATCH, H, N_CTX, D_HEAD_QK)
         delta = mod_prep(o, do)
+        kernel = ctx.backward_kernel(
+            BATCH, H, N_CTX, D_HEAD_QK, D_HEAD_V, ctx.causal, block_M, block_N, threads=threads, num_stages=2, groups=groups
+        )
 
         if ctx.use_atomic:
-            kernel = flashattn_bwd_atomic_add(
-                BATCH, H, N_CTX, D_HEAD_QK, D_HEAD_V, ctx.causal, block_M, block_N, threads=threads, num_stages=2, groups=groups
-            )
             shape_q = [BATCH, N_CTX, H, D_HEAD_QK]
             shape_k = [BATCH, N_CTX, HEAD_KV, D_HEAD_QK]
             shape_v = [BATCH, N_CTX, HEAD_KV, D_HEAD_V]
@@ -403,9 +413,6 @@ class _attention(torch.autograd.Function):
             dk = dk.to(torch.float16)
             dv = dv.to(torch.float16)
         else:
-            kernel = flashattn_bwd_split(
-                BATCH, H, N_CTX, D_HEAD_QK, D_HEAD_V, ctx.causal, block_M, block_N, threads=threads, num_stages=2, groups=groups
-            )
             shape_q = [BATCH, N_CTX, H, D_HEAD_QK]
             shape_k = [groups, BATCH, N_CTX, HEAD_KV, D_HEAD_QK]  # sum after kernel
             shape_v = [groups, BATCH, N_CTX, HEAD_KV, D_HEAD_V]  # sum after kernel
@@ -416,7 +423,7 @@ class _attention(torch.autograd.Function):
             dq = mod_post(dq)
             dk, dv = dk.sum(0), dv.sum(0)
 
-        return dq, dk, dv, None, None, None
+        return dq, dk, dv, None, None, None, None
 
 
 attention = _attention.apply
@@ -454,6 +461,8 @@ def main(
     groups: int = 16,
     causal: bool = False,
     use_atomic: bool = True,
+    *,
+    dials=None,
 ):
     flops_per_qk = 2.0 * BATCH * H * N_CTX * N_CTX * D_HEAD_QK
     flops_per_v = 2.0 * BATCH * H * N_CTX * N_CTX * D_HEAD_V
@@ -466,7 +475,7 @@ def main(
     K = torch.empty(BATCH, N_CTX, head_kv, D_HEAD_QK, dtype=torch.half, device="cuda").normal_().requires_grad_()
     V = torch.empty(BATCH, N_CTX, head_kv, D_HEAD_V, dtype=torch.half, device="cuda").normal_().requires_grad_()
     dO = torch.empty(BATCH, N_CTX, H, D_HEAD_V, dtype=torch.half, device="cuda").normal_().requires_grad_()
-    O = attention(Q, K, V, causal, groups, use_atomic)
+    O = attention(Q, K, V, causal, groups, use_atomic, dials)
     O.backward(dO, retain_graph=True)
     dQ, Q.grad = Q.grad.clone(), None
     dK, K.grad = K.grad.clone(), None
@@ -498,6 +507,7 @@ def main(
     latency = do_bench(run1, warmup=500)
     print("tilelang: {:.2f} ms".format(latency))
     print("tilelang: {:.2f} TFlops".format(total_flops / latency * 1e-9))
+    return latency
 
 
 def run_regression_perf():
@@ -544,7 +554,7 @@ def run_regression_perf():
     return do_bench(run_kernel_only, backend="cupti")
 
 
-if __name__ == "__main__":
+def run_benchmark(argv=None, *, dials=None):
     parser = argparse.ArgumentParser()
     parser.add_argument("--batch", type=int, default=8, help="Batch size")
     parser.add_argument("--h", type=int, default=32, help="Number of heads")
@@ -555,7 +565,7 @@ if __name__ == "__main__":
     parser.add_argument("--groups", type=int, default=16, help="groups")
     parser.add_argument("--use_atomic", action="store_true", default=False, help="Use atomic add for dK/dV")
     parser.add_argument("--use_split", action="store_true", default=False, help="Use split for dK/dV")
-    args = parser.parse_args()
+    args = parser.parse_args(argv)
 
     # Handle backward compatibility and logic
     if args.use_split:
@@ -566,4 +576,12 @@ if __name__ == "__main__":
         # Default: use atomic
         use_atomic = True
 
-    main(args.batch, args.h, args.n_ctx, args.d_head_qk, args.d_head_v, args.groups, args.causal, use_atomic)
+    print(
+        f"GQA backward: batch={args.batch}, h={args.h}, n_ctx={args.n_ctx}, d_head_qk={args.d_head_qk}, "
+        f"d_head_v={args.d_head_v}, groups={args.groups}, causal={args.causal}, mode={'atomic' if use_atomic else 'split'}"
+    )
+    return main(args.batch, args.h, args.n_ctx, args.d_head_qk, args.d_head_v, args.groups, args.causal, use_atomic, dials=dials)
+
+
+if __name__ == "__main__":
+    run_benchmark()

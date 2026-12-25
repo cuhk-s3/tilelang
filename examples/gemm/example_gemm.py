@@ -26,21 +26,23 @@ def matmul(A, B, block_M, block_N, block_K, dtype=T.float16, accum_dtype=T.float
     return C
 
 
-def main():
-    kernel = matmul.compile(M=4096, N=4096, K=4096, block_M=128, block_N=128, block_K=32)
+def main(dials=None):
+    gemm = matmul if dials is None else tilelang.jit(dials=dials)(matmul.func.orig_func)
+    kernel = gemm.compile(M=4096, N=4096, K=4096, block_M=128, block_N=128, block_K=32)
 
     import torch
 
     a = torch.randn(4096, 4096).cuda().half()
     b = torch.randn(4096, 4096).cuda().half()
 
-    c = kernel(a, b)
+    torch.testing.assert_close(kernel(a, b), torch.matmul(a, b), rtol=0.01, atol=0.01)
 
     # benchmark
     profiler = kernel.get_profiler()
     latency = profiler.do_bench(backend="cupti")
     # latency = profiler.do_bench()
     print(f"tilelang Latency: {latency}ms")
+    return latency
 
 
 def run_regression_perf():
