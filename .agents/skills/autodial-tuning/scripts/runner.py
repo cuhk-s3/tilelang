@@ -1,0 +1,106 @@
+"""Environment checks, wrapper execution, and latency extraction."""
+
+from __future__ import annotations
+
+import json
+import os
+import re
+import subprocess
+import sys
+from dataclasses import asdict, dataclass
+from pathlib import Path
+from typing import Any
+
+
+_LATENCY_PATTERNS = (
+    re.compile(r"AUTODIAL_LATENCY_MS\s*[=:]\s*([-+]?\d+(?:\.\d+)?(?:[eE][-+]?\d+)?)"),
+    re.compile(r"tilelang(?:\s+Latency|)\s*:\s*([-+]?\d+(?:\.\d+)?(?:[eE][-+]?\d+)?)\s*ms", re.IGNORECASE),
+    re.compile(r"latency\s*[=:]\s*([-+]?\d+(?:\.\d+)?(?:[eE][-+]?\d+)?)\s*ms", re.IGNORECASE),
+)
+
+
+@dataclass
+class Evaluation:
+    status: str
+    runs_ms: list[float]
+    mean_ms: float | None
+    error: str | None = None
+
+    def as_dict(self) -> dict[str, Any]:
+        return asdict(self)
+
+
+def hardware_info() -> dict[str, Any]:
+    try:
+        import torch
+        import tilelang
+    except Exception as exc:
+        raise RuntimeError(f"TileLang environment import failed: {exc}") from exc
+    if not torch.cuda.is_available():
+        raise RuntimeError("PyTorch reports that CUDA is unavailable")
+    device = torch.cuda.current_device()
+    major, minor = torch.cuda.get_device_capability(device)
+    return {
+        "device_index": device,
+        "gpu": torch.cuda.get_device_name(device),
+        "compute_capability": f"{major}.{minor}",
+        "torch_version": torch.__version__,
+        "cuda_version": torch.version.cuda,
+        "tilelang_version": getattr(tilelang, "__version__", "unknown"),
+        "python": sys.version.split()[0],
+    }
+
+
+def check_environment() -> dict[str, Any]:
+    info = hardware_info()
+    print(json.dumps(info, indent=2, sort_keys=True))
+    return info
+
+
+def extract_latency(output: str) -> float | None:
+    matches: list[float] = []
+    for pattern in _LATENCY_PATTERNS:
+        matches.extend(float(match.group(1)) for match in pattern.finditer(output))
+    return matches[-1] if matches else None
+
+
+def evaluate(
+    wrapper: Path,
+    config: dict[str, Any],
+    *,
+    repo_root: Path,
+    repeats: int = 3,
+    timeout: float = 300.0,
+) -> Evaluation:
+    runs_ms: list[float] = []
+    for repeat in range(repeats):
+        environment = os.environ.copy()
+        environment["AUTODIAL_CONFIG_JSON"] = json.dumps(config, sort_keys=True)
+        environment["PYTHONUNBUFFERED"] = "1"
+        process = None
+        try:
+            process = subprocess.run(
+                [sys.executable, str(wrapper)],
+                cwd=repo_root,
+                env=environment,
+                capture_output=True,
+                text=True,
+                timeout=timeout,
+                check=False,
+            )
+        except subprocess.TimeoutExpired as exc:
+            return Evaluation("timeout", runs_ms, None, f"run {repeat + 1}: timed out after {timeout:g}s ({exc})")
+        except Exception as exc:
+            return Evaluation("failed", runs_ms, None, f"run {repeat + 1}: failed to start: {exc}")
+
+        output = f"{process.stdout}\n{process.stderr}"
+        if process.returncode != 0:
+            details = output.strip()[-4000:]
+            return Evaluation("failed", runs_ms, None, f"run {repeat + 1}: exit code {process.returncode}\n{details}")
+        latency = extract_latency(output)
+        if latency is None:
+            details = output.strip()[-4000:]
+            return Evaluation("failed", runs_ms, None, f"run {repeat + 1}: no latency marker found\n{details}")
+        runs_ms.append(latency)
+
+    return Evaluation("ok", runs_ms, sum(runs_ms) / len(runs_ms), None)

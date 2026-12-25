@@ -1,0 +1,4 @@
+interface:
+  display_name: "TileLang AutoDial Tuning"
+  short_description: "Bayesian-tune TileLang CUDA compiler dials"
+  default_prompt: "Use $autodial-tuning to tune the existing TileLang CUDA operator without changing its source or compiler code."
