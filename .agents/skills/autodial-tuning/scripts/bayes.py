@@ -25,7 +25,9 @@ def _value_key(value: Any) -> str:
 class BayesianOptimizer:
     """Use a Gaussian-process surrogate mean on a finite space."""
 
-    def __init__(self, dimensions: list[Dimension], *, seed: int = 0, candidate_count: int = 512) -> None:
+    def __init__(
+        self, dimensions: list[Dimension], *, seed: int = 0, candidate_count: int = 512, length_scale: float | None = None
+    ) -> None:
         try:
             import numpy as np
         except ImportError as exc:
@@ -34,6 +36,7 @@ class BayesianOptimizer:
         self.dimensions = dimensions
         self.rng = self.np.random.default_rng(seed)
         self.candidate_count = max(candidate_count, 64)
+        self.length_scale = length_scale
         self.observations: list[tuple[dict[str, Any], float]] = []
         self._seen: set[str] = set()
 
@@ -41,10 +44,7 @@ class BayesianOptimizer:
         return json.dumps(point, sort_keys=True, separators=(",", ":"), default=str)
 
     def _random_point(self) -> dict[str, Any]:
-        return {
-            dimension.name: dimension.values[int(self.rng.integers(len(dimension.values)))]
-            for dimension in self.dimensions
-        }
+        return {dimension.name: dimension.values[int(self.rng.integers(len(dimension.values)))] for dimension in self.dimensions}
 
     def _encode(self, point: dict[str, Any]):
         encoded = []
@@ -80,16 +80,13 @@ class BayesianOptimizer:
         y_observed = np.asarray([value for _, value in self.observations], dtype=float)
         x_candidates = np.asarray([self._encode(point) for point in candidates], dtype=float)
 
-        length_scale = max(0.08, 0.35 / math.sqrt(max(1, x_observed.shape[1])))
+        length_scale = self.length_scale or max(0.08, 0.35 / math.sqrt(max(1, x_observed.shape[1])))
         distances = np.sum((x_observed[:, None, :] - x_observed[None, :, :]) ** 2, axis=2)
         kernel = np.exp(-distances / (2.0 * length_scale**2))
         kernel += np.eye(len(kernel)) * 1e-6
         try:
             alpha = np.linalg.solve(kernel, y_observed)
-            cross = np.exp(
-                -np.sum((x_candidates[:, None, :] - x_observed[None, :, :]) ** 2, axis=2)
-                / (2.0 * length_scale**2)
-            )
+            cross = np.exp(-np.sum((x_candidates[:, None, :] - x_observed[None, :, :]) ** 2, axis=2) / (2.0 * length_scale**2))
             mean = cross @ alpha
         except np.linalg.LinAlgError:
             return candidates[int(self.rng.integers(len(candidates)))]

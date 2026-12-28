@@ -845,7 +845,9 @@ def jit(
     pass_configs : dict[str, Any] | None
         TVM pass configuration options.
     dials : mapping, optional
-        Per-kernel CUDA options grouped by ``schedule``, ``tir`` and ``ptxas``.
+        Per-kernel CUDA options grouped by ``schedule``, ``tir``, ``ptxas`` and
+        ``pipeline``. The latter replaces individual stage strings from
+        ``tilelang.get_default_pipeline()``; other stages retain their defaults.
         Each wrapper snapshots the options into its pass configs. Omitted or
         None-valued dials preserve compiler defaults. Explicit ``pass_configs``
         override individual dials, and explicit PTXAS flags take precedence.
@@ -867,10 +869,10 @@ def jit(
 
     def decorator(func: Callable[_P, _T]):
         kernel_configs = pass_configs
-        if dials is not None:
+        if dials is not None or (pass_configs and "tl.pipeline" in pass_configs):
             from tilelang.cuda.compile_options import merge_dials
 
-            kernel_configs = merge_dials(dials, pass_configs)
+            kernel_configs = merge_dials({} if dials is None else dials, pass_configs)
         mode = "auto"
         pf: JITFunc[_P, _T] = prim_func(func, eager_jit=True)
         func_source = inspect.getsource(pf.orig_func)

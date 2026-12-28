@@ -48,8 +48,9 @@ TVM_REGISTER_PASS_CONFIG_OPTION(kScheduleReductionFusion, Bool);
 TVM_REGISTER_PASS_CONFIG_OPTION(kScheduleBufferVersions, Integer);
 // PassContext treats maps for ObjectRef options as reflected constructor
 // arguments. Use the STL converter to validate and retain a plain FFI map.
-using CachePolicies = std::map<std::string, std::string>;
-TVM_REGISTER_PASS_CONFIG_OPTION(kSchedulePerBufferCachePolicy, CachePolicies);
+using StringOptions = std::map<std::string, std::string>;
+TVM_REGISTER_PASS_CONFIG_OPTION(kSchedulePerBufferCachePolicy, StringOptions);
+TVM_REGISTER_PASS_CONFIG_OPTION(kCudaPipeline, StringOptions);
 
 DataType CuTensorMapType() { return DataType::UInt(8, 128); }
 

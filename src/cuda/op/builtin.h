@@ -37,6 +37,7 @@ static constexpr const char *kHasTMA = "tl.has_tma";
 // CUDA-specific pass configuration keys. Their string values remain stable
 // because they are part of the Python PassContext interface.
 static constexpr const char *kDisableTMALower = "tl.disable_tma_lower";
+static constexpr const char *kCudaPipeline = "tl.pipeline";
 static constexpr const char *kPtxasRegisterUsageLevel =
     "tl.ptxas_register_usage_level";
 static constexpr const char *kPtxasForceLoadCache = "tl.ptxas_force_load_cache";

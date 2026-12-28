@@ -1,5 +1,10 @@
 from __future__ import annotations
 
+import ast
+import inspect
+from collections.abc import Callable, Mapping
+from typing import Any, NamedTuple
+
 from tvm import IRModule, s_tir, tirx
 from tvm.target import Target
 from tvm.tirx import PrimFunc, SBlock
@@ -57,137 +62,150 @@ def _module_has_shared_barrier(mod: IRModule) -> bool:
     return found
 
 
-def CUDAPassPipelineBodyPrologue(mod: IRModule, target: Target) -> IRModule:
-    mod = tirx.transform.BindTarget(target)(mod)
-    mod = tilelang.transform.MaterializeKernelLaunch(lower_thread_binding=True, default_threads=128)(mod)
-    mod = tilelang.cuda.transform.TileGrouping()(mod)
-    mod = tilelang.cuda.transform.ApplyScheduleConfig()(mod)
-    # Record body-bound global bases before simplification obscures
-    # their provenance. CopyAnalysis consumes this marker for every lowering
-    # path, independently of whether warp specialization is enabled.
-    mod = tilelang.cuda.transform.AnnotateDeviceBoundTmaCopies()(mod)
-    # Add wrapper for single buf store
-    mod = tilelang.transform.AddWrapperForSingleBufStore()(mod)
-    # Normalize negative indices to canonical non-negative form
-    mod = tilelang.transform.LegalizeNegativeIndex()(mod)
-    # Verify parallel loop correctness
-    if should_enable_race_check():
-        mod = tilelang.transform.VerifyParallelLoop()(mod)
-    # Inject assumes to speedup tvm prover
-    mod = tilelang.transform.InjectAssumes()(mod)
-    # Simplify the IR expressions
-    mod = tilelang.transform.Simplify()(mod)
-    # Verify reducer v2 epoch lifecycle and access rules (early, so
-    # diagnostics point at user-written code)
-    mod = tilelang.transform.CanonicalizeLegacyReducer()(mod)
-    mod = tilelang.transform.VerifyReducerEpoch()(mod)
-    # Warn on buffers that are read before anything writes them.
-    # Runs after the reducer passes above, so legacy reducers have been
-    # canonicalized, and before PipelinePlanning and LowerTileOp, while
-    # loop bodies are still in source order and tile ops still declare
-    # their access regions.
-    mod = tilelang.transform.VerifyBufferInit()(mod)
+def get_default_pipeline() -> dict[str, str]:
+    """Return fresh, editable CUDA stage strings in lowering order.
 
-    # A loop with continue/break cannot be software-pipelined: the exit
-    # would be emitted in the epilogue after the loop and nvcc rejects the
-    # CUDA, so strip its pipeline annotations first and lower it as a serial
-    # loop. This must run BEFORE warp specialization below: warp
-    # specialization rewrites a T.Pipelined loop with a TMA copy into a
-    # producer/consumer structure with barriers, and a taken exit would skip
-    # the consumer arrive for that iteration, deadlocking the producer on a
-    # barrier that is never released. Stripping the annotations first makes
-    # ProducerConsumerWarpSpecialized skip such loops (it only rewrites loops
-    # carrying num_stages), while AutoWarpSpecialization separately declines
-    # loop exits (loop_break / continue_loop / break_loop) in PreprocessIR's
-    # CheckCalls, so both paths leave irregular loops sequential.
-    mod = tilelang.transform.DisablePipelineForIrregularLoop()(mod)
+    Passes accept positional and keyword literals. The names target, have_pdl,
+    aggressive_merge and disable_reuse are resolved at the pass's execution
+    site. Conditional passes remain conditional even when moved or repeated.
+    Simplify is TileLang's simplifier; TirSimplify is TVM's.
 
-    # @CUDA-specific
-    # Tile-level warp specialization: runs before layout inference so that
-    # producer/consumer split happens at the high-level tile-op IR.
-    # Derive a role-based schedule for eligible kernels without an explicit schedule.
-    # MaterializeWSSchedule: Materialize a user-provided warp-specialization schedule (T.annotate_ws_schedule).
-    # ProducerConsumerWarpSpecialized: The pass classifies copy ops as TMA/cp.async/sync inline. Shared buffers are multi-versioned internally only for functions where the WS transformation actually applies.
-    if allow_warp_specialized(target=target):
-        mod = tilelang.cuda.transform.AutoWarpSpecialization()(mod)
-        mod = tilelang.cuda.transform.MaterializeWSSchedule()(mod)
-        mod = tilelang.cuda.transform.ProducerConsumerWarpSpecialized()(mod)
-
-    # @CUDA / Blackwell specific
-    # Lower 2SM TCGEN5MMA and related on Blackwell target (must run before
-    # LayoutInference so that the use_2cta annotation is visible to infer_layout)
-    mod = tilelang.cuda.transform.LowerBlackwell2SM()(mod)
-
-    # Normalize if-without-else wrappers before pipeline planning. This keeps
-    # pipeline body extraction focused on canonical SeqStmt bodies.
-    mod = tilelang.transform.IfStmtBinding()(mod)
-
-    # Expand only explicitly requested unroll loops before pipeline planning
-    # and fold the constants exposed by substitution. This makes their
-    # copy/compute statements individual scheduling units.
-    mod = tilelang.transform.UnrollLoop()(mod)
-    # Simplify the unrolled loop bodies.
-    mod = tilelang.transform.Simplify()(mod)
-
-    # Run pipeline planning and software-pipeline rewriting before layout
-    # inference so inferred layouts see the final pipelined structure directly.
-    mod = tilelang.transform.PipelinePlanning()(mod)
-    mod = tilelang.transform.InjectSoftwarePipeline()(mod)
-    mod = tilelang.transform.Simplify()(mod)
-
-    # Infer memory layouts for fragments and shared memory
-    mod = tilelang.transform.LayoutInference()(mod)
-    # Plan physical storage/communication for reducer v2 epochs and
-    # materialize the first-class reducer ops. Loop layouts are frozen at
-    # this point; the planner only reads them.
-    mod = tilelang.transform.ReducerPlanAndMaterialize()(mod)
-    # Visualize the layout
-    LayoutVisual(mod)
-    # Lower high-level tile operations to low-level operations
-    mod = tilelang.transform.LowerTileOp()(mod)
-    # Assert no reducer v2 construct survived materialization
-    mod = tilelang.transform.VerifyReducerConsumed()(mod)
-
-    # @CUDA specific
-    # Lower l2 persistent map
-    mod = tilelang.cuda.transform.LowerL2Persistent()(mod)
-    # Decouple type cast vectorization constraints before vectorization
-    mod = tilelang.transform.DecoupleTypeCast()(mod)
-    # Legalize vectorized loops to ensure they are valid
-    mod = tilelang.transform.LegalizeVectorizedLoop()(mod)
-    # Add safety checks for memory accesses
-    mod = tilelang.transform.LegalizeSafeMemoryAccess()(mod)
-    # Lower frontend pointer metadata op to standard tvm_access_ptr
-    mod = tilelang.transform.LowerAccessPtr()(mod)
-    # Simplify again to clean up any duplicated conditions
-    # that may have been introduced by safety checks
-    # use an enhanced pass to simplify the dynamic symbolics
-    # TODO(lei): return to tir pass when kSymbolicBound simplification
-    # is merged into tvm.
-    mod = tilelang.transform.Simplify()(mod)
-    # Hoist any root-block annotations to PrimFunc attrs if pass is available
-    mod = tilelang.transform.HoistNonRestrictParams()(mod)
-    return mod
+    Record TMA provenance before simplification, check buffer initialization
+    in source order, and strip irregular pipeline loops before warp splitting
+    so a loop exit cannot skip a required barrier. Layout inference must see
+    the final pipelined structure and the Blackwell 2-CTA annotation. Optimize
+    multidimensional loops before flattening, then configure index widths.
+    Shared allocations are merged after the host/device split; TCGEN05 fences
+    and predicate reuse rely on completed synchronization analysis.
+    """
+    return {
+        "prologue": (
+            "BindTarget(target),MaterializeKernelLaunch(lower_thread_binding=True,default_threads=128),"
+            "TileGrouping,ApplyScheduleConfig,AnnotateDeviceBoundTmaCopies,AddWrapperForSingleBufStore,"
+            "LegalizeNegativeIndex,VerifyParallelLoop,InjectAssumes,Simplify,CanonicalizeLegacyReducer,"
+            "VerifyReducerEpoch,VerifyBufferInit,DisablePipelineForIrregularLoop"
+        ),
+        "tile_lowering": (
+            "AutoWarpSpecialization,MaterializeWSSchedule,ProducerConsumerWarpSpecialized,LowerBlackwell2SM,"
+            "IfStmtBinding,UnrollLoop,Simplify,PipelinePlanning,InjectSoftwarePipeline,Simplify,"
+            "LayoutInference,ReducerPlanAndMaterialize,LayoutVisual,LowerTileOp,VerifyReducerConsumed,"
+            "LowerL2Persistent,DecoupleTypeCast,LegalizeVectorizedLoop,LegalizeSafeMemoryAccess,"
+            "LowerAccessPtr,Simplify,HoistNonRestrictParams"
+        ),
+        "optimization": (
+            "LowerSharedTmem,PlanAndUpdateBufferAllocationLocation,LowerSharedBarrier,FuseMBarrierArriveExpectTx,"
+            "HoistGlobalBufferAllocations,LowerOpaqueBlock,Simplify,OptimizeScheduleLoops,NarrowDataType(32),"
+            "FlattenBuffer,ConfigIndexBitwidth,TirSimplify,VectorizeLoop,StorageRewrite,LoopUnswitching,UnrollLoop,"
+            "RenormalizeSplitPattern,TirSimplify,RemoveNoOp,HoistIfThenElse,VerifyMemory,AnnotateEntryFunc,"
+            "InferFragment,LowerThreadAllreduce,LowerLDGSTG,LowerHopperIntrin,AnnotateDeviceRegions,SplitHostDevice"
+        ),
+        "epilogue": (
+            "MarkCudaSyncCalls(have_pdl),AnnotateReadOnlyParams,"
+            "MergeSharedMemoryAllocations(enable_aggressive_merge=aggressive_merge,disable_reuse=disable_reuse),"
+            'InjectFenceProxy,ThreadSync(["shared","shared.dyn"]),InjectTcgen05Fence,MergeIfStmt,CommonSubexprElim,'
+            "AnnotateWarpGroupRegAlloc,MakePackedAPI,Simplify,LowerDeviceKernelLaunch,PersistThreadblock"
+        ),
+    }
 
 
-def CUDAPassPipelineBody(mod: IRModule, target: Target) -> IRModule:
-    pass_ctx = tilelang.transform.get_pass_context()
+class _PassCall(NamedTuple):
+    name: str
+    factory: Callable
+    args: list[Any]
+    kwargs: dict[str, Any]
 
-    mod = CUDAPassPipelineBodyPrologue(mod, target)
 
-    # @CUDA-specific
-    # Lower the shared.tmem into specific initialization slot
-    mod = tilelang.cuda.transform.LowerSharedTmem()(mod)
+def _layout_visual():
+    def visualize(mod):
+        LayoutVisual(mod)
+        return mod
 
-    # Pipeline barriers are now created at final expanded size by
-    # InjectSoftwarePipeline, so no late MVB barrier fixup is needed.
-    # Buffer allocation placement is handled uniformly for both paths.
-    mod = tilelang.transform.PlanAndUpdateBufferAllocationLocation()(mod)
-    # @CUDA-specific
-    # LowerSharedBarrier emits hardware mbarrier code (the cutlass Barrier type,
-    # tl::tl_shuffle_elect, tl::fence_barrier_init) which only exists on sm_90+.
-    # Reject T.alloc_barrier() up front on pre-Hopper targets instead of letting
-    # nvcc fail later with cryptic "identifier 'Barrier' is undefined" errors.
+    return visualize
+
+
+def _pass_factories() -> dict[str, Callable]:
+    factories = {
+        name: factory
+        for module in (tilelang.transform, tilelang.cuda.transform)
+        for name, factory in vars(module).items()
+        if name[0].isupper() and inspect.isfunction(factory)
+    }
+    factories.update(
+        LayoutVisual=_layout_visual,
+        BindTarget=tirx.transform.BindTarget,
+        NarrowDataType=tirx.transform.NarrowDataType,
+        TirSimplify=tirx.transform.Simplify,
+        RenormalizeSplitPattern=s_tir.transform.RenormalizeSplitPattern,
+        RemoveNoOp=tirx.transform.RemoveNoOp,
+        HoistIfThenElse=s_tir.transform.HoistIfThenElse,
+        VerifyMemory=tirx.transform.VerifyMemory,
+        AnnotateEntryFunc=tirx.transform.AnnotateEntryFunc,
+        InferFragment=s_tir.transform.InferFragment,
+        CommonSubexprElim=tirx.transform.CommonSubexprElim,
+    )
+    return factories
+
+
+def _argument(node: ast.expr):
+    if isinstance(node, ast.Name) and node.id in ("target", "have_pdl", "aggressive_merge", "disable_reuse"):
+        return node
+    try:
+        return ast.literal_eval(node)
+    except (ValueError, TypeError) as exc:
+        raise ValueError(f"Expected a literal or pipeline argument, got {ast.unparse(node)!r}") from exc
+
+
+def parse_pipeline_stage(sequence: str) -> list[_PassCall]:
+    """Parse comma-separated pass names/calls without executing input or constructing passes."""
+    if not isinstance(sequence, str):
+        raise TypeError("Pipeline stage must be a string")
+    try:
+        body = ast.parse(f"[{sequence}]", mode="eval").body
+    except SyntaxError as exc:
+        raise ValueError(f"Invalid pipeline syntax: {exc.msg}") from exc
+    if not isinstance(body, ast.List):
+        raise ValueError("Expected a comma-separated pass sequence")
+    factories = _pass_factories()
+    calls = []
+    for node in body.elts:
+        func = node.func if isinstance(node, ast.Call) else node
+        if not isinstance(func, ast.Name) or func.id not in factories:
+            raise ValueError(f"Unknown pipeline pass {ast.unparse(func)!r}")
+        factory = factories[func.id]
+        args, kwargs = [], {}
+        if isinstance(node, ast.Call):
+            args = [_argument(arg) for arg in node.args]
+            for keyword in node.keywords:
+                if keyword.arg is None or keyword.arg in kwargs:
+                    raise ValueError(f"Invalid or repeated keyword in {func.id}")
+                kwargs[keyword.arg] = _argument(keyword.value)
+        try:
+            inspect.signature(factory).bind(*args, **kwargs)
+        except TypeError as exc:
+            raise ValueError(f"Invalid arguments for {func.id}: {exc}") from exc
+        calls.append(_PassCall(func.id, factory, args, kwargs))
+    return calls
+
+
+def normalize_pipeline(overrides: Mapping[str, str]) -> dict[str, str]:
+    """Validate and snapshot only explicitly overridden stages for the JIT/cache."""
+    if not isinstance(overrides, Mapping):
+        raise TypeError("dials.pipeline must be a mapping")
+    defaults = get_default_pipeline()
+    result = {}
+    for stage, sequence in overrides.items():
+        if stage not in defaults:
+            raise ValueError(f"Unknown pipeline stage {stage!r}; expected {', '.join(defaults)}")
+        if sequence is not None:
+            try:
+                parse_pipeline_stage(sequence)
+            except (TypeError, ValueError) as exc:
+                raise type(exc)(f"dials.pipeline.{stage}: {exc}") from exc
+            result[stage] = sequence
+    return result
+
+
+def _check_shared_barrier(mod: IRModule, target: Target) -> None:
     if not have_mbarrier(target) and _module_has_shared_barrier(mod):
         compute_version = get_target_compute_version(target)
         raise ValueError(
@@ -198,98 +216,59 @@ def CUDAPassPipelineBody(mod: IRModule, target: Target) -> IRModule:
             f"architecture. Use __syncthreads() or named barriers for pre-Hopper "
             f"targets."
         )
-    mod = tilelang.cuda.transform.LowerSharedBarrier()(mod)
 
-    # @CUDA-specific
-    has_tma = module_has_tma(mod)
-    if has_tma:
-        mod = tilelang.cuda.transform.FuseMBarrierArriveExpectTx()(mod)
 
-    mod = tilelang.transform.HoistGlobalBufferAllocations()(mod)
-    mod = tilelang.transform.LowerOpaqueBlock()(mod)
-    mod = tilelang.transform.Simplify()(mod)
-    # Scalar loops still have their multidimensional indices here. Run after
-    # memory guards are explicit and before flattening and vectorization.
-    if any(pass_ctx.config.get(key, False) for key in LOOP_REWRITE_OPTIONS):
-        mod = tilelang.cuda.transform.OptimizeScheduleLoops()(mod)
-    mod = tirx.transform.NarrowDataType(32)(mod)
-    mod = tilelang.transform.FlattenBuffer()(mod)
-    # ConfigIndexBitwidth must be applied after FlattenBuffer
-    # as it will flatten index computing
-    mod = tilelang.transform.ConfigIndexBitwidth()(mod)
-    mod = tirx.transform.Simplify()(mod)
-    mod = tilelang.transform.VectorizeLoop()(mod)
-    mod = tilelang.transform.StorageRewrite()(mod)
-    mod = tilelang.transform.LoopUnswitching()(mod)
-    mod = tilelang.transform.UnrollLoop()(mod)
-    mod = s_tir.transform.RenormalizeSplitPattern()(mod)
-    mod = tirx.transform.Simplify()(mod)
-    mod = tirx.transform.RemoveNoOp()(mod)
-    mod = s_tir.transform.HoistIfThenElse()(mod)
+def _run_pipeline(mod: IRModule, target: Target, *, prologue_only: bool = False) -> IRModule:
+    ctx = tilelang.transform.get_pass_context()
+    stages = get_default_pipeline()
+    for stage, sequence in ctx.config.get(tilelang.PassConfigKey.TL_PIPELINE, {}).items():
+        if stage not in stages:
+            raise ValueError(f"Unknown pipeline stage {stage!r}; expected {', '.join(stages)}")
+        stages[stage] = sequence
 
-    mod = tirx.transform.VerifyMemory()(mod)
-    mod = tirx.transform.AnnotateEntryFunc()(mod)
-    # TODO(lei): This is a hack to make sure the
-    # thread level allreduce pass can be applied
-    # in TL. As Tl only use one thread dimension
-    # the var binding information will be lost
-    # in the lowering process with Legalization
-    # and Simplify pass.
-    # We can find a way better to create var instead
-    # of putting the LowerThreadAllreduce before
-    # the Legalization.
-    mod = s_tir.transform.InferFragment()(mod)
-    mod = tilelang.transform.LowerThreadAllreduce()(mod)
+    def resolve(value):
+        if not isinstance(value, ast.Name):
+            return value
+        if value.id == "target":
+            return target
+        if value.id == "have_pdl":
+            return have_pdl(target)
+        reuse = get_buffer_reuse(ctx)
+        return reuse == ("aggressive" if value.id == "aggressive_merge" else "off")
 
-    # @CUDA-specific
-    mod = tilelang.cuda.transform.LowerLDGSTG()(mod)
-    mod = tilelang.cuda.transform.LowerHopperIntrin()(mod)
-
-    mod = tilelang.transform.AnnotateDeviceRegions()(mod)
-    mod = tilelang.transform.SplitHostDevice()(mod)
-
-    # @CUDA-specific
-    # Mark the function contains pdl_sync or pdl_trigger
-    mod = tilelang.cuda.transform.MarkCudaSyncCalls(have_pdl(target))(mod)
-    mod = tilelang.transform.AnnotateReadOnlyParams()(mod)
-
-    # MergeSharedMemoryAllocations must be applied after SplitHostDevice
-    # because the merged allocation site is at the beginning of each device function
-    reuse = get_buffer_reuse(pass_ctx)
-    mod = tilelang.transform.MergeSharedMemoryAllocations(enable_aggressive_merge=reuse == "aggressive", disable_reuse=reuse == "off")(mod)
-
-    # @CUDA-specific
-    # InjectFenceProxy is a no-op on targets that lack the TMA / async-proxy
-    # programming model; the pass itself checks the PrimFunc's target.
-    mod = tilelang.cuda.transform.InjectFenceProxy()(mod)
-
-    mod = tilelang.transform.ThreadSync(["shared", "shared.dyn"])(mod)
-
-    # @CUDA-specific
-    # Inject conservative tcgen05 fences on Blackwell (SM100+).
-    # Must run after ThreadSync so that tvm_storage_sync calls are present.
-    # The pass handles shared syncs and simple linear wait/use, use/arrive
-    # handoffs, and is a no-op on non-SM100 targets or functions without TMEM.
-    mod = tilelang.cuda.transform.InjectTcgen05Fence()(mod)
-
-    mod = tilelang.transform.MergeIfStmt()(mod)
-    if pass_ctx.config.get(tilelang.PassConfigKey.TL_REUSE_PREDICATE, False):
-        # Share pure masks and their index expressions after synchronization
-        # analysis has finished inspecting the original predicates.
-        mod = tirx.transform.CommonSubexprElim()(mod)
-
-    if allow_warp_specialized(target=target):
-        mod = tilelang.cuda.transform.AnnotateWarpGroupRegAlloc()(mod)
-
-    mod = tilelang.transform.MakePackedAPI()(mod)
-    mod = tilelang.transform.Simplify()(mod)
-    mod = tilelang.transform.LowerDeviceKernelLaunch()(mod)
-
-    # @CUDA-specific
-    # Transform threadblock to persistent threadblock
-    mod = tilelang.cuda.transform.PersistThreadblock()(mod)
-
+    for stage, sequence in stages.items():
+        for name, factory, args, kwargs in parse_pipeline_stage(sequence):
+            if name == "VerifyParallelLoop" and not should_enable_race_check(ctx):
+                continue
+            if name in (
+                "AutoWarpSpecialization",
+                "MaterializeWSSchedule",
+                "ProducerConsumerWarpSpecialized",
+                "AnnotateWarpGroupRegAlloc",
+            ) and not allow_warp_specialized(target):
+                continue
+            if name == "LowerSharedBarrier":
+                _check_shared_barrier(mod, target)
+            if name == "FuseMBarrierArriveExpectTx" and not module_has_tma(mod):
+                continue
+            if name == "OptimizeScheduleLoops" and not any(ctx.config.get(key, False) for key in LOOP_REWRITE_OPTIONS):
+                continue
+            if name == "CommonSubexprElim" and not ctx.config.get(tilelang.PassConfigKey.TL_REUSE_PREDICATE, False):
+                continue
+            transform = factory(*(resolve(arg) for arg in args), **{key: resolve(value) for key, value in kwargs.items()})
+            mod = transform(mod)
+        if prologue_only and stage == "tile_lowering":
+            break
     return mod
+
+
+def CUDAPassPipelineBodyPrologue(mod: IRModule, target: Target) -> IRModule:
+    """Run through tile lowering, preserving the existing pass visualizer boundary."""
+    return _run_pipeline(mod, target, prologue_only=True)
+
+
+def CUDAPassPipelineBody(mod: IRModule, target: Target) -> IRModule:
+    return _run_pipeline(mod, target)
 
 
 CUDA_PIPELINE = PassPipeline("cuda", CUDAPassPipelineBody)

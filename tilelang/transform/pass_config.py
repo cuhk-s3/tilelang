@@ -51,6 +51,9 @@ class PassConfigKey(StrEnum):
     TL_COALESCED_WIDTH = "tl.coalesced_width"
     TL_PREFER_INSTRUCTION = "tl.prefer_instruction"
     TL_GEMM_WARP_POLICY = "tl.gemm_warp_policy"
+    TL_PIPELINE = "tl.pipeline"
+    """CUDA pass sequence overrides keyed by compiler stage, independent of loop pipelining."""
+
     TL_PIPELINE_STAGE = "tl.pipeline_stage"
     TL_PIPELINE_ORDER = "tl.pipeline_order"
     TL_TILE_GROUPING = "tl.tile_grouping"

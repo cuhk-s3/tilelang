@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 import os
 import re
+import runpy
 import subprocess
 import sys
 from dataclasses import asdict, dataclass
@@ -80,9 +81,7 @@ def evaluate(
     runs_ms: list[float] = []
     for repeat in range(repeats):
         environment = os.environ.copy()
-        environment["AUTODIAL_CONFIG_JSON"] = json.dumps(config, sort_keys=True)
         environment["PYTHONUNBUFFERED"] = "1"
-        environment["AUTODIAL_BENCHMARK_ONLY"] = "1"
         current_pythonpath = environment.get("PYTHONPATH")
         pythonpath = [str(repo_root)]
         if current_pythonpath:
@@ -91,7 +90,8 @@ def evaluate(
         process = None
         try:
             process = subprocess.run(
-                [sys.executable, str(wrapper)],
+                [sys.executable, str(Path(__file__).resolve()), str(wrapper)],
+                input=json.dumps(config, sort_keys=True),
                 cwd=repo_root,
                 env=environment,
                 capture_output=True,
@@ -115,3 +115,15 @@ def evaluate(
         runs_ms.append(latency)
 
     return Evaluation("ok", runs_ms, sum(runs_ms) / len(runs_ms), None)
+
+
+def _run_benchmark(wrapper: str) -> None:
+    """Pass trial data directly to main(dials=...), including for older generated wrappers."""
+    sys.argv = [wrapper]
+    benchmark = runpy.run_path(wrapper)["main"]
+    latency = benchmark(dials=json.load(sys.stdin))
+    print(f"AUTODIAL_LATENCY_MS={float(latency):.9f}")
+
+
+if __name__ == "__main__":
+    _run_benchmark(sys.argv[1])

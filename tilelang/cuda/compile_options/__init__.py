@@ -17,11 +17,14 @@ def merge_dials(dials: Mapping[str, Mapping[str, Any]], pass_configs: Mapping[st
     schemas = {"schedule": schedule.SCHEDULE_OPTIONS, "tir": tir.TIR_OPTIONS, "ptxas": ptxas.PTXAS_OPTIONS}
     configs = {}
     for stage, values in dials.items():
-        if stage not in schemas:
-            raise ValueError(f"Unknown dials stage {stage!r}; expected schedule, tir or ptxas")
+        if stage not in schemas and stage != "pipeline":
+            raise ValueError(f"Unknown dials stage {stage!r}; expected schedule, tir, ptxas or pipeline")
         if not isinstance(values, Mapping):
             raise TypeError(f"dials.{stage} must be a mapping")
         remaining = dict(values)
+        if stage == "pipeline":
+            configs[PassConfigKey.TL_PIPELINE.value] = remaining
+            continue
         for key, names in schemas[stage].items():
             if isinstance(names, str):
                 value = remaining.pop(names, None)
@@ -39,10 +42,16 @@ def merge_dials(dials: Mapping[str, Mapping[str, Any]], pass_configs: Mapping[st
             raise ValueError(f"Unknown option in dials.{stage}: {next(iter(remaining))!r}")
 
     for key, value in (pass_configs or {}).items():
-        if key == "tl.UnrollLoop" and key in configs and isinstance(value, Mapping):
+        if key in ("tl.UnrollLoop", PassConfigKey.TL_PIPELINE) and key in configs and isinstance(value, Mapping):
             configs[key].update(value)
         else:
             configs[key] = value
+    if PassConfigKey.TL_PIPELINE in configs:
+        from tilelang.cuda.pipeline import normalize_pipeline
+
+        pipeline = normalize_pipeline(configs.pop(PassConfigKey.TL_PIPELINE))
+        if pipeline:
+            configs[PassConfigKey.TL_PIPELINE.value] = pipeline
     configs.update(schedule.get_schedule_options(configs))
     return configs
 
@@ -53,6 +62,8 @@ def compile_options_cache_token(pass_configs: Mapping[str, Any] | None) -> tuple
         return ()
     options = schedule.get_schedule_options(pass_configs)
     options.update(tir.get_tir_options(pass_configs))
+    if pipeline := pass_configs.get(PassConfigKey.TL_PIPELINE):
+        options[PassConfigKey.TL_PIPELINE.value] = dict(pipeline)
     for key in ptxas.PTXAS_OPTIONS:
         value = pass_configs.get(key)
         if value is not None:

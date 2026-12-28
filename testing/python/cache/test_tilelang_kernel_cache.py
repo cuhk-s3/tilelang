@@ -238,6 +238,52 @@ def test_jit_dials_isolate_kernel_cache(clean_cache_env, backend, instruction):
 
 
 @tilelang.testing.requires_cuda
+@pytest.mark.parametrize("backend", ["tvm_ffi"])
+def test_gemm_pipeline_cache_and_isolation(clean_cache_env, backend, monkeypatch):
+    from examples.gemm.example_gemm import matmul
+
+    counter = PostProcCounter()
+    counter.register_callback(backend)
+    shape = dict(M=256, N=256, K=256, block_M=128, block_N=128, block_K=32)
+    vectorize = tilelang.transform.VectorizeLoop
+    settings = []
+
+    def track_vectorization(enable_vectorize=True):
+        settings.append(enable_vectorize)
+        return vectorize(enable_vectorize)
+
+    monkeypatch.setattr(tilelang.transform, "VectorizeLoop", track_vectorization)
+
+    def wrap(dials=None):
+        return tilelang.jit(target="cuda", execution_backend=backend, dials=dials)(matmul.func.orig_func)
+
+    defaults = tilelang.get_default_pipeline()
+    edited = defaults["optimization"].replace("VectorizeLoop", "Simplify,VectorizeLoop(enable_vectorize=False)")
+    overrides = {"optimization": edited}
+    custom = wrap({"pipeline": overrides})
+    overrides["optimization"] = "MissingPass"
+    baseline = wrap().compile(**shape)
+    modified = custom.compile(**shape)
+    assert counter.count == 2
+    assert modified._tilelang_cache_key != baseline._tilelang_cache_key
+    assert not matmul.pass_configs
+    assert wrap({"pipeline": {}}).compile(**shape) is baseline
+    assert wrap({"pipeline": {"optimization": edited}}).compile(**shape) is modified
+    assert counter.count == 2
+
+    _dispatch_map[backend]._memory_cache.clear()
+    restored = custom.compile(**shape)
+    assert counter.count == 2
+    assert settings == [True, False]
+    assert restored.artifact is None
+    assert restored._tilelang_cache_key == modified._tilelang_cache_key
+    left, right = torch.randn((2, 256, 256), dtype=torch.float16, device="cuda")
+    expected = left @ right
+    for kernel in (baseline, modified, restored):
+        torch.testing.assert_close(kernel(left, right), expected, rtol=0.01, atol=0.01)
+
+
+@tilelang.testing.requires_cuda
 @pytest.mark.parametrize(
     ("backend", "compiler", "pass_configs"),
     [

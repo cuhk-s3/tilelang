@@ -10,6 +10,7 @@ import pprint
 import random
 import re
 import sys
+import textwrap
 from pathlib import Path
 from typing import Any
 
@@ -50,8 +51,8 @@ SCHEDULE_NAMES = (
     "buffer_versions",
     "per_buffer_cache_policy",
 )
-STAGES = ("ptxas", "tir", "schedule")
-DEFAULT_ROUNDS = {"ptxas": 20, "tir": 40, "schedule": 60}
+DEFAULT_ROUNDS = {"ptxas": 20, "tir": 40, "schedule": 60, "pipeline": 20}
+STAGES = tuple(DEFAULT_ROUNDS)
 KNOWN_SOURCES = {
     "flash_attention": "examples/flash_attention/example_gqa_bwd.py",
     "gemm": "examples/gemm/example_gemm.py",
@@ -154,11 +155,10 @@ def create_wrapper(
     selected_buffers = buffer_names or KNOWN_BUFFER_NAMES.get(operator, ())
     if selected_pipeline_length < 1:
         raise ValueError("pipeline_length must be positive")
-    config_text = _literal_config(empty_config())
+    config_text = textwrap.indent("config = " + _literal_config(empty_config()), "    ")
     wrapper = f'''"""AutoDial wrapper for {source_value}."""
 
 import importlib.util
-import json
 import os
 import sys
 from pathlib import Path
@@ -171,7 +171,7 @@ OPERATOR = {operator!r}
 ENTRYPOINT = {selected_entrypoint!r}
 PIPELINE_LENGTH = {selected_pipeline_length}
 BUFFER_NAMES = {tuple(selected_buffers)!r}
-ROUNDS = {{"ptxas": 20, "tir": 40, "schedule": 60}}
+ROUNDS = {DEFAULT_ROUNDS!r}
 REPEATS = 3
 TIMEOUT_SECONDS = 300.0
 SEED = 0
@@ -186,9 +186,11 @@ if _current_pythonpath:
 os.environ["PYTHONPATH"] = os.pathsep.join(_pythonpath)
 
 
-# AUTODIAL_CONFIG_START
-config = {config_text}
-# AUTODIAL_CONFIG_END
+def saved_config():
+    # AUTODIAL_CONFIG_START
+{config_text}
+    # AUTODIAL_CONFIG_END
+    return config
 
 
 def _load_source():
@@ -202,19 +204,9 @@ def _load_source():
     return module
 
 
-def _active_config():
-    raw = os.environ.get("AUTODIAL_CONFIG_JSON")
-    return config if not raw else json.loads(raw)
-
-
 def main(dials=None):
     function = getattr(_load_source(), ENTRYPOINT)
-    return function(dials=_active_config() if dials is None else dials)
-
-
-def _run_benchmark():
-    latency = main()
-    print(f"AUTODIAL_LATENCY_MS={{float(latency):.9f}}")
+    return function(dials=saved_config() if dials is None else dials)
 
 
 def _run_tuning():
@@ -230,14 +222,12 @@ def _run_tuning():
         repeats=REPEATS,
         timeout=TIMEOUT_SECONDS,
         seed=SEED,
+        pipeline_focus=(),
     )
 
 
 if __name__ == "__main__":
-    if os.environ.get("AUTODIAL_BENCHMARK_ONLY") == "1":
-        _run_benchmark()
-    else:
-        _run_tuning()
+    _run_tuning()
 '''
     output.write_text(wrapper)
     return output
@@ -345,9 +335,7 @@ def _validate_config(config: dict[str, dict[str, Any]]) -> None:
     from tilelang.cuda.compile_options import merge_dials, ptxas, schedule, tir
 
     compiler_ptxas_names = tuple(ptxas.PTXAS_OPTIONS.values())
-    compiler_tir_names = tuple(
-        name for names in tir.TIR_OPTIONS.values() for name in (names if isinstance(names, tuple) else (names,))
-    )
+    compiler_tir_names = tuple(name for names in tir.TIR_OPTIONS.values() for name in (names if isinstance(names, tuple) else (names,)))
     compiler_schedule_names = tuple(schedule.SCHEDULE_OPTIONS.values())
     schemas_match = (
         set(compiler_ptxas_names) == set(PTXAS_NAMES)
@@ -380,13 +368,19 @@ def _print_summary(record: dict[str, Any]) -> None:
     print("\n| Stage | Time (ms) | Speedup |")
     print("|---|---:|---:|")
     print(f"| Baseline | {baseline_ms:.6f} | 1.0000x |")
-    for stage in STAGES:
+    for stage in record["phases"]:
         summary = record["phases"][stage]["best_after_phase"]
         latency = summary.get("latency_ms")
         speedup = summary.get("speedup")
         latency_text = "n/a" if latency is None else f"{latency:.6f}"
         speedup_text = "n/a" if speedup is None else f"{speedup:.4f}x"
         print(f"| {stage.upper()} | {latency_text} | {speedup_text} |")
+    pipeline = record["phases"]["pipeline"]
+    if "best_vs_default" in pipeline:
+        best = pipeline["best_vs_default"]
+        print(f"\nPipeline default: {pipeline['baseline']['mean_ms']:.6f} ms; best: {best['latency_ms']:.6f} ms ({best['speedup']:.4f}x)")
+    elif "baseline" in pipeline:
+        print(f"\nPipeline skipped: {pipeline['baseline']['error']}")
     print("\nFinal configuration:")
     print(json.dumps(record["best"]["config"], indent=2, sort_keys=True))
     print(f"\nExperiment record: {record['result_path']}")
@@ -403,8 +397,10 @@ def tune(
     repeats: int,
     timeout: float,
     seed: int,
+    pipeline_focus: tuple[str, ...] = (),
 ) -> dict[str, Any]:
     operator = _operator_name(operator)
+    phases = {stage: {"rounds": rounds.get(stage, DEFAULT_ROUNDS[stage]), "trials": []} for stage in STAGES}
     result_path = root / "examples/autodial/results" / f"{operator}.json"
     record: dict[str, Any] = {
         "schema_version": 1,
@@ -412,7 +408,7 @@ def tune(
         "wrapper": str(wrapper.relative_to(root)),
         "hardware": hardware_info(),
         "baseline": {},
-        "phases": {stage: {"rounds": rounds[stage], "trials": []} for stage in STAGES},
+        "phases": phases,
         "best": {},
         "result_path": str(result_path.relative_to(root)),
     }
@@ -429,22 +425,46 @@ def tune(
     record["best"] = {"config": copy.deepcopy(best_config), "latency_ms": best_latency, "speedup": 1.0}
     _save_record(result_path, record)
 
-    for stage_index, stage in enumerate(STAGES):
-        dimensions = _dimensions(stage, pipeline_length, buffer_names, seed + stage_index * 1009)
-        optimizer = BayesianOptimizer(dimensions, seed=seed + stage_index * 1009)
+    for stage_index, (stage, phase) in enumerate(phases.items()):
+        stage_seed = seed + stage_index * 1009
         phase_start = best_latency
-        for round_index in range(1, rounds[stage] + 1):
+        fixed = copy.deepcopy(best_config)
+        num_rounds = phase["rounds"]
+        if stage == "pipeline" and num_rounds:
+            from pipeline import PipelineOptimizer
+
+            optimizer = PipelineOptimizer(seed=stage_seed, schedule=fixed["schedule"], focus=pipeline_focus)
+            phase["focus"] = list(pipeline_focus)
+            default = evaluate(wrapper, fixed, repo_root=root, repeats=repeats, timeout=timeout)
+            phase["baseline"] = {"config": fixed, "pipeline": optimizer.defaults, **default.as_dict()}
+            if default.status == "ok" and default.mean_ms is not None:
+                optimizer.observe(optimizer.default_point, default.mean_ms)
+                phase["best_vs_default"] = {"config": fixed, "latency_ms": default.mean_ms, "speedup": 1.0}
+                best_latency = min(best_latency, default.mean_ms)
+                phase_start = best_latency
+                record["best"] = {"config": fixed, "latency_ms": best_latency, "speedup": _speedup(baseline.mean_ms, best_latency)}
+            else:
+                phase["status"] = "baseline_failed"
+                num_rounds = 0
+            _save_record(result_path, record)
+        elif num_rounds:
+            dimensions = _dimensions(stage, pipeline_length, buffer_names, stage_seed)
+            optimizer = BayesianOptimizer(dimensions, seed=stage_seed)
+        for round_index in range(1, num_rounds + 1):
             point = optimizer.suggest()
-            candidate = _compose_config(best_config, stage, point)
+            if stage == "pipeline":
+                candidate = {**fixed, "pipeline": optimizer.overrides(point)}
+            else:
+                candidate = _compose_config(fixed, stage, point)
             try:
                 _validate_config(candidate)
                 evaluation = evaluate(wrapper, candidate, repo_root=root, repeats=repeats, timeout=timeout)
             except Exception as exc:
                 evaluation = Evaluation("failed", [], None, f"configuration validation failed: {exc}")
-            objective = evaluation.mean_ms if evaluation.status == "ok" and evaluation.mean_ms is not None else best_latency * 1000.0 + 1.0
-            optimizer.observe(point, objective)
+            valid = evaluation.status == "ok" and evaluation.mean_ms is not None
+            optimizer.observe(point, evaluation.mean_ms if valid else best_latency * 1000.0 + 1.0)
 
-            improved = evaluation.status == "ok" and evaluation.mean_ms is not None and evaluation.mean_ms < best_latency
+            improved = valid and evaluation.mean_ms < best_latency
             if improved:
                 best_latency = evaluation.mean_ms
                 best_config = copy.deepcopy(candidate)
@@ -456,7 +476,16 @@ def tune(
                 "historical_best_ms": best_latency,
                 "speedup": _speedup(baseline.mean_ms, best_latency),
             }
-            record["phases"][stage]["trials"].append(trial)
+            if stage == "pipeline":
+                trial["edits"] = optimizer.changes(point)
+                trial["speedup_vs_default"] = _speedup(phase["baseline"]["mean_ms"], evaluation.mean_ms) if valid else None
+                if valid and evaluation.mean_ms < phase["best_vs_default"]["latency_ms"]:
+                    phase["best_vs_default"] = {
+                        "config": candidate,
+                        "latency_ms": evaluation.mean_ms,
+                        "speedup": trial["speedup_vs_default"],
+                    }
+            phase["trials"].append(trial)
             record["best"] = {
                 "config": copy.deepcopy(best_config),
                 "latency_ms": best_latency,
@@ -464,8 +493,8 @@ def tune(
             }
             _save_record(result_path, record)
 
-        record["phases"][stage]["improved"] = best_latency < phase_start
-        record["phases"][stage]["best_after_phase"] = {
+        phase["improved"] = best_latency < phase_start
+        phase["best_after_phase"] = {
             "config": copy.deepcopy(best_config),
             "latency_ms": best_latency,
             "speedup": _speedup(baseline.mean_ms, best_latency),
@@ -480,9 +509,9 @@ def tune(
 
 def _write_back_config(wrapper: Path, config: dict[str, dict[str, Any]]) -> None:
     content = wrapper.read_text()
-    pattern = re.compile(r"(?ms)^# AUTODIAL_CONFIG_START\nconfig = .*?\n# AUTODIAL_CONFIG_END")
+    pattern = re.compile(r"(?ms)^([ ]*)# AUTODIAL_CONFIG_START\n.*?^\1# AUTODIAL_CONFIG_END")
     replacement = "# AUTODIAL_CONFIG_START\nconfig = " + _literal_config(config) + "\n# AUTODIAL_CONFIG_END"
-    updated, count = pattern.subn(replacement, content, count=1)
+    updated, count = pattern.subn(lambda match: textwrap.indent(replacement, match[1]), content, count=1)
     if count != 1:
         raise ValueError(f"Could not find the generated config block in {wrapper}")
     wrapper.write_text(updated)
@@ -515,9 +544,8 @@ def main(argv: list[str] | None = None) -> None:
     _add_common_tuning_arguments(tune_parser)
     tune_parser.add_argument("--repeats", type=int, default=3)
     tune_parser.add_argument("--timeout", type=float, default=300.0)
-    tune_parser.add_argument("--ptxas-rounds", type=int, default=DEFAULT_ROUNDS["ptxas"])
-    tune_parser.add_argument("--tir-rounds", type=int, default=DEFAULT_ROUNDS["tir"])
-    tune_parser.add_argument("--schedule-rounds", type=int, default=DEFAULT_ROUNDS["schedule"])
+    for stage, count in DEFAULT_ROUNDS.items():
+        tune_parser.add_argument(f"--{stage}-rounds", type=int, default=count)
 
     args = parser.parse_args(argv)
     if args.command == "check-env":
@@ -546,7 +574,7 @@ def main(argv: list[str] | None = None) -> None:
         create_wrapper(operator, source, root=root, pipeline_length=pipeline_length, buffer_names=buffer_names)
     if args.repeats < 1:
         raise ValueError("--repeats must be positive")
-    rounds = {"ptxas": args.ptxas_rounds, "tir": args.tir_rounds, "schedule": args.schedule_rounds}
+    rounds = {stage: getattr(args, f"{stage}_rounds") for stage in STAGES}
     if any(value < 0 for value in rounds.values()):
         raise ValueError("round counts must be nonnegative")
     tune(
