@@ -22,7 +22,7 @@ from typing import (
     ParamSpec,
 )
 from collections.abc import Callable
-from collections.abc import Iterable
+from collections.abc import Iterable, Mapping
 
 from tilelang import tvm as tvm
 from tilelang.language.eager import PrimFunc, prim_func, JITFunc
@@ -557,6 +557,7 @@ class JITImpl(Generic[_P, _KP, _T, _Ret]):
         self._kernel_cache: dict[tuple, Kernel] = {}
         self._call_form_cache: _CallFormCache = _CallFormCache()
         self._tuner_cache: dict[tuple, Kernel] = {}
+        self._call_form_config: tuple | None = None
 
     def _get_frontend_target_context(self):
         if self.target is None:
@@ -748,6 +749,12 @@ class JITImpl(Generic[_P, _KP, _T, _Ret]):
             self.mode = self._infer_jit_mode(*args, **kwargs)
             self.func.set_mode(self.mode)
 
+        from tilelang.cuda.compile_options import compile_options_cache_token
+
+        config_token = compile_options_cache_token(self.pass_configs)
+        if config_token != self._call_form_config:
+            self._call_form_cache.clear()
+            self._call_form_config = config_token
         call_form_key = None
         if self.is_lazy_mode() and self._can_use_call_form_cache(has_tune_params):
             kernel, call_form_key = self._call_form_cache.lookup(args, kwargs)
@@ -760,6 +767,7 @@ class JITImpl(Generic[_P, _KP, _T, _Ret]):
             key, kernel_args = self.func.parse_args(*args, **kwargs)
             runtime_args = tuple(kernel_args.values())
 
+        key = (key, config_token)
         kernel = self._kernel_cache.get(key)
         if kernel is None:
             kernel = self.compile(*args, **kwargs)
@@ -792,6 +800,7 @@ def jit(
     execution_backend: ExecutionBackend | None = None,
     verbose: bool | None = None,
     pass_configs: dict[str, Any] | None = None,
+    dials: Mapping[str, Mapping[str, Any]] | None = None,
     debug_root_path: str | None = None,
     compile_flags: list[str] | str | None = None,
 ) -> Callable[[Callable[_KP, _T]], JITImpl[_KP, _KP, _T, _T]]: ...
@@ -806,6 +815,7 @@ def jit(
     execution_backend: ExecutionBackend | None = None,
     verbose: bool | None = None,
     pass_configs: dict[str, Any] | None = None,
+    dials: Mapping[str, Mapping[str, Any]] | None = None,
     debug_root_path: str | None = None,
     compile_flags: list[str] | str | None = None,
 ) -> Callable[[Callable[_P, _T]], JITImpl[_KP, _KP, _T, _T]]:
@@ -834,6 +844,13 @@ def jit(
         Enable verbose compilation output.
     pass_configs : dict[str, Any] | None
         TVM pass configuration options.
+    dials : mapping, optional
+        Per-kernel CUDA options grouped by ``schedule``, ``ptxas`` and
+        ``pipeline``. The latter replaces individual stage strings from
+        ``tilelang.get_default_pipeline()``; other stages retain their defaults.
+        Each wrapper snapshots the options into its pass configs. Omitted or
+        None-valued dials preserve compiler defaults. Explicit ``pass_configs``
+        override individual dials, and explicit PTXAS flags take precedence.
     debug_root_path : str | None
         Directory to save compiled kernel source for debugging.
     compile_flags : list[str] | str | None
@@ -846,12 +863,16 @@ def jit(
         target=target,
         target_host=target_host,
         verbose=verbose,
-        pass_configs=pass_configs,
         debug_root_path=debug_root_path,
         compile_flags=compile_flags,
     )
 
     def decorator(func: Callable[_P, _T]):
+        kernel_configs = pass_configs
+        if dials is not None or (pass_configs and "tl.pipeline" in pass_configs):
+            from tilelang.cuda.compile_options import merge_dials
+
+            kernel_configs = merge_dials({} if dials is None else dials, pass_configs)
         mode = "auto"
         pf: JITFunc[_P, _T] = prim_func(func, eager_jit=True)
         func_source = inspect.getsource(pf.orig_func)
@@ -859,6 +880,7 @@ def jit(
 
         return JITImpl(
             func=pf,
+            pass_configs=kernel_configs,
             **compile_args,
             func_source=func_source,
             signature=signature,
