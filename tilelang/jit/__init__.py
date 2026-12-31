@@ -845,7 +845,7 @@ def jit(
     pass_configs : dict[str, Any] | None
         TVM pass configuration options.
     dials : mapping, optional
-        Per-kernel CUDA options grouped by ``schedule``, ``tir``, ``ptxas`` and
+        Per-kernel CUDA options grouped by ``schedule``, ``ptxas`` and
         ``pipeline``. The latter replaces individual stage strings from
         ``tilelang.get_default_pipeline()``; other stages retain their defaults.
         Each wrapper snapshots the options into its pass configs. Omitted or

@@ -14,14 +14,10 @@ OPERATOR = 'convolution'
 ENTRYPOINT = 'run_regression_perf'
 PIPELINE_LENGTH = 3
 BUFFER_NAMES = ('data', 'kernel', 'out')
-ROUNDS = {"ptxas": 20, "tir": 40, "schedule": 60}
-REPEATS = 3
-TIMEOUT_SECONDS = 300.0
-SEED = 0
 
 
 sys.path.insert(0, str(REPO_ROOT))
-sys.path.insert(0, str(SCRIPTS_DIR))
+sys.path.insert(1, str(SCRIPTS_DIR))
 _current_pythonpath = os.environ.get("PYTHONPATH")
 _pythonpath = [str(REPO_ROOT)]
 if _current_pythonpath:
@@ -35,11 +31,6 @@ config = {'ptxas': {'register-usage-level': 9,
            'force-store-cache': 'wt',
            'opt-level': 2,
            'maxrregcount': 104},
- 'tir': {'auto_max_step': 16,
-         'auto_max_extent': 256,
-         'unroll_local_access': True,
-         'layout_cost_model': 'register-count',
-         'enable_async_copy': False},
  'schedule': {'num_stages': 6,
               'coalesced_width': 32,
               'prefer_instruction': 'sync',
@@ -62,7 +53,7 @@ config = {'ptxas': {'register-usage-level': 9,
 
 def _load_source():
     sys.path.insert(0, str(REPO_ROOT))
-    sys.path.insert(0, str(SOURCE_FILE.parent))
+    sys.path.insert(1, str(SOURCE_FILE.parent))
     spec = importlib.util.spec_from_file_location(f"autodial_source_{SOURCE_FILE.stem}", SOURCE_FILE)
     if spec is None or spec.loader is None:
         raise ImportError(f"Could not load operator source: {SOURCE_FILE}")
@@ -82,6 +73,7 @@ def main(dials=None):
     import tilelang
 
     module.convolution = tilelang.jit(dials=active_dials)(module.convolution.func.orig_func)
+    module.main(argv=[])
     function = getattr(module, ENTRYPOINT)
     return function(argv=[])
 
@@ -100,10 +92,6 @@ def _run_tuning():
         root=REPO_ROOT,
         pipeline_length=PIPELINE_LENGTH,
         buffer_names=BUFFER_NAMES,
-        rounds=ROUNDS,
-        repeats=REPEATS,
-        timeout=TIMEOUT_SECONDS,
-        seed=SEED,
     )
 
 

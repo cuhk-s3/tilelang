@@ -3,36 +3,15 @@ import pytest
 from tilelang import tvm
 from tilelang.cuda.compile_options import compile_options_cache_token, merge_dials
 from tilelang.cuda.compile_options.schedule import get_schedule_options
-from tilelang.cuda.compile_options.tir import get_tir_options
 from tilelang.transform.pass_config import normalize_pass_configs
 
 
-def test_tir_dials_reach_pass_context():
-    options = {"layout_cost_model": "io-aware", "enable_async_copy": False, "auto_max_step": 64, "unroll_local_access": 1}
-    normalized = normalize_pass_configs(merge_dials({"tir": options}))
-    assert normalized["tl.layout_cost_model"] == "io-aware"
-    assert normalized["tl.enable_async_copy"] is False
-    assert normalized["tl.UnrollLoop"] == {"auto_max_step": 64, "unroll_local_access": 1}
-
-    with tvm.transform.PassContext(config=normalized) as ctx:
-        assert normalized.keys() <= ctx.config.keys()
-        options = get_tir_options(ctx.config)
-        assert options["tl.enable_async_copy"] is False
-        assert options["tl.UnrollLoop"]["auto_max_step"] == 64
-        assert options["tl.UnrollLoop"]["unroll_local_access"] == 1
-
-
-def test_explicit_kernel_pass_config_overrides_dials():
-    key = "tl.enable_async_copy"
-    dials = {"tir": {"enable_async_copy": True, "auto_max_step": 64, "auto_max_extent": 2}}
-    explicit = {key: False, "tl.UnrollLoop": {"auto_max_extent": 1}}
-    normalized = normalize_pass_configs(merge_dials(dials, explicit))
-
-    assert normalized[key] is False
-    assert normalized["tl.UnrollLoop"]["auto_max_step"] == 64
-    assert normalized["tl.UnrollLoop"]["auto_max_extent"] == 1
-    assert explicit["tl.UnrollLoop"] == {"auto_max_extent": 1}
-    assert dials["tir"]["auto_max_extent"] == 2
+def test_explicit_pipeline_config_overrides_only_matching_stages():
+    dials = {"pipeline": {"optimization": "Simplify", "epilogue": "RemoveNoOp"}}
+    explicit = {"tl.pipeline": {"optimization": "VectorizeLoop"}}
+    assert merge_dials(dials, explicit) == {"tl.pipeline": {"optimization": "VectorizeLoop", "epilogue": "RemoveNoOp"}}
+    assert dials["pipeline"]["optimization"] == "Simplify"
+    assert explicit["tl.pipeline"] == {"optimization": "VectorizeLoop"}
 
 
 def test_layout_selection_uses_compiler_defaults(monkeypatch):
@@ -138,7 +117,7 @@ def test_invalid_schedule_choices(config):
         normalize_pass_configs(config)
 
 
-@pytest.mark.parametrize("stage, name", [("schedule", "num_stages"), ("tir", "auto_max_step"), ("ptxas", "opt-level")])
+@pytest.mark.parametrize("stage, name", [("schedule", "num_stages"), ("ptxas", "opt-level")])
 def test_dials_change_tuning_cache_identity(stage, name):
     from tilelang.autotuner.param import CompileArgs
 

@@ -285,7 +285,6 @@ def normalize_pass_configs(pass_configs: dict[str | PassConfigKey, Any] | None) 
     defaults, and emit compatibility warnings."""
     from tilelang.env import env, parse_int_level
     from tilelang.cuda.compile_options.schedule import SCHEDULE_OPTIONS, get_schedule_options
-    from tilelang.cuda.compile_options.tir import get_tir_options
 
     normalized: dict[str, Any] = {}
     warned_keys: set[str] = set()
@@ -299,7 +298,6 @@ def normalize_pass_configs(pass_configs: dict[str | PassConfigKey, Any] | None) 
             warnings.warn(_DEPRECATED_PASS_CONFIG_MESSAGES[normalized_key], DeprecationWarning, stacklevel=3)
             warned_keys.add(normalized_key)
 
-    normalized.update(get_tir_options(normalized))
     normalized.update(get_schedule_options(normalized))
     for key in SCHEDULE_OPTIONS:
         if key in normalized and normalized[key] is None:

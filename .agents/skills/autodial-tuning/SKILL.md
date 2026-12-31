@@ -1,95 +1,71 @@
 ---
 name: autodial-tuning
-description: Tune an existing TileLang CUDA operator with four Bayesian phases for PTXAS, TIR, Schedule and compiler Pipeline configuration. Use for autodial-tuning or per-operator experiments with pass order, switches, arguments, insertion, deletion and repetition, including GEMM and FlashAttention.
+description: Tune an existing TileLang CUDA operator using NVIDIA Nsight Compute (NCU) and agent-guided Bayesian search over PTXAS, Schedule and compiler Pipeline passes. Use for AutoDial, per-operator GPU bottleneck analysis during tuning, or experiments with pass order, switches, arguments, insertion, deletion and repetition.
 ---
 
-# AutoDial Tuning
+# AutoDial tuning
 
-Tune compiler parameters and CUDA lowering pipelines for an existing TileLang operator. Do not modify the original operator, TileLang compiler sources, or unrelated examples. The generated `examples/autodial/auto_<operator>.py` is the only tuning entry point.
+**You control the search.** Python measures a baseline or one candidate, saves the evidence and returns. After each action, inspect the result and decide the next action yourself. Do not preplan a phase order, automate a sequence of `step` commands, fill a quota, or ask the user to choose each trial. Only run a tuning experiment when requested, not when developing this Skill.
 
-## Required Workflow
+## Start from the original benchmark
 
-Run every command from the repository root after activating the repository environment:
+1. Work from the repository root with `source ../.venv/bin/activate`. Inspect the operator and its JIT path. Prefer `run_benchmark(argv=None, *, dials=None)` or `main(dials=None)`. Require the entry to pass dials to the target JIT, validate outputs against the original reference (raising on failure), and return the target benchmark latency in milliseconds. Do not equate a successful process with correctness if the entry lacks a check. If there is no suitable entry or existing wrapper, resolve that prerequisite before tuning. Never edit the operator or compiler to run an experiment.
+2. Keep shapes, inputs, checks, benchmark backend and GPU unchanged. Check the number of statements inside `T.Pipelined` and any buffer names. Reuse a compatible `examples/autodial/auto_<operator>.py` or generate a **new** wrapper with [autodial.py](scripts/autodial.py). `create` overwrites the named wrapper; do not overwrite a saved winner. Use `--pipeline-length` for the actual statement count and repeat `--buffer-name` for cache policies if inference is insufficient.
+3. Run the wrapper serially, one action at a time. For example, with a fresh experiment name:
 
 ```bash
 source ../.venv/bin/activate
+python .agents/skills/autodial-tuning/scripts/autodial.py create --operator gemm_ncu --source examples/gemm/example_gemm.py --pipeline-length 3 --buffer-name A --buffer-name B --buffer-name C
+wrapper=examples/autodial/auto_gemm_ncu.py
+python "$wrapper" start --budget 80
 ```
 
-1. Do not launch a separate `check-env` or external `tune` command. The generated wrapper performs the environment check as part of its own tuning run and stops before the baseline if CUDA or the repository TileLang import is unavailable.
-2. Locate the existing operator example and its benchmark entry point. Prefer an entry point named `run_benchmark(argv=None, *, dials=None)`; otherwise use `main(dials=None)`. The entry point must already create the kernel through TileLang's JIT interface and return the measured kernel latency in milliseconds. Do not rewrite the operator logic in the wrapper.
-3. Generate `examples/autodial/auto_<operator>.py` with `scripts/autodial.py create`. The generated file must import the original operator by path, pass a `config` through its existing `dials`/JIT path, preserve the original input sizes and timing method, explicitly contain all 27 dials below initialized to `None`, and contain the complete tuning loop so it can be run directly:
-   - PTXAS: `register-usage-level`, `force-load-cache`, `force-store-cache`, `opt-level`, `maxrregcount`.
-   - TIR: `auto_max_step`, `auto_max_extent`, `unroll_local_access`, `layout_cost_model`, `enable_async_copy`.
-   - Schedule: `num_stages`, `coalesced_width`, `prefer_instruction`, `gemm_warp_policy`, `pipeline_stage`, `pipeline_order`, `tile_grouping`, `synchronization`, `buffer_reuse`, `loop_interchange`, `hoist_invariant_load`, `reuse_predicate`, `epilogue_fusion`, `loop_fusion`, `reduction_fusion`, `buffer_versions`, `per_buffer_cache_policy`.
-4. The generated wrapper must put the repository root at the front of `sys.path` and `PYTHONPATH` before importing `tilelang` or the source operator. Always use the current repository source, never an already-installed TileLang package from the virtual environment.
-5. Keep the generated four-phase budget unless the user requests a different scope. No hand-written list of pipelines is needed. Execute only the generated wrapper to start tuning:
+`start` checks the environment, benchmarks all 22 PTXAS and Schedule dials at `None` with the default compiler pipeline, then profiles the successful baseline. It does **not** propose a candidate. The default is three independent runs averaged, a 300-second timeout per run or NCU invocation, and a safety ceiling of 100 candidate attempts across **all** groups. Configure with `--repeats`, `--timeout`, `--budget`, `--seed`. Respect the user's budget. Baseline and NCU replays do not count; failed trials do. A failed baseline stops the session. `status` reads the existing record without measuring. Do not use `start --restart` unless replacing that record is intended. Never mix results across changed sources, shapes, hardware or builds.
 
-   ```bash
-   python examples/autodial/auto_<operator>.py
-   ```
+## Identify the kernel and read the evidence
 
-   Do not invoke `python .agents/skills/autodial-tuning/scripts/autodial.py tune ...` as the tuning command. The wrapper may import shared helper code internally, but it owns the experiment lifecycle.
-6. The wrapper must first run the baseline three times with the all-`None` configuration. Extract the latency marker from each run, average the three values, and store it as the Baseline before proposing any candidate.
-7. Use the default sequential phases (140 Bayesian trials total, excluding baseline measurements):
-   - PTXAS: 20 Bayesian-optimization rounds; TIR and Schedule remain `None`.
-   - TIR: 40 rounds; the best PTXAS values found so far are fixed and Schedule remains `None`.
-   - Schedule: 60 rounds; the best PTXAS and TIR values found so far are fixed.
-   - Pipeline: freeze the best cumulative dials from the preceding phases. Measure the default compiler pipeline separately, then run **20 Bayesian trials jointly tuning pass configuration**. The baseline does not consume a trial.
-8. Each proposed active-stage dial must have a concrete value. Validate static constraints from `tilelang/cuda/compile_options/ptxas.py`, `tir.py`, and `schedule.py` before launching the benchmark. Keep `pipeline_stage` and `pipeline_order` the same length, make `pipeline_order` a zero-based permutation, and use the operator's actual pipeline statement count. Keep `per_buffer_cache_policy` a concrete mapping; include known buffer names when they can be identified from the operator.
-9. Evaluate configurations serially. Each configuration is run three times and averaged. Skip duplicate configurations. A compile error, runtime error, missing latency marker, or timeout is recorded with its reason and does not stop later rounds. Do not add alternate shapes, a second benchmark, a separate profiling pass, or unrelated correctness/performance experiments; preserve the source operator's existing benchmark behavior.
-10. Save a JSON record under `examples/autodial/results/<operator>.json` after the Baseline and after every tuning round. Include hardware information, each configuration, the three individual times, mean time, historical best time, speedup, status, and failure details when applicable.
-11. After all phases, write the historical fastest cumulative configuration back into the generated wrapper's `saved_config()`. If no candidate beats the baseline, keep the baseline configuration. Report latency and speedup for the baseline and each active phase, followed by the final configuration and result path.
+[runner.py](scripts/runner.py) uses the checkout and passes each configuration directly to `main(dials=...)` in isolated processes. [ncu.py](scripts/ncu.py) discovers CUDA device symbols from the JIT output, including cache hits. A separate process runs the same configuration and inputs, replacing TileLang `do_bench` timing with a single NVTX-scoped callback. This keeps CUPTI timing, setup and reference checks out of the profile. NCU filters by exact device function name and captures one matching launch. Only unprofiled benchmark means rank candidates; NCU duration is diagnostic.
 
-## Pipeline: Bayesian Configuration Search
+- Inspect the printed `kernels`. A single emitted symbol is selected automatically. For multiple symbols, identify the actual timed bottleneck from the source, not the first launch or the Python name. Use `start --kernel SYMBOL` if known, or `python "$wrapper" profile --kernel SYMBOL` after discovery. The selection persists. For FlashAttention distinguish the main backward kernel from forward, preprocessing and postprocessing. Report that a single launch does not represent all work in a composite benchmark.
+- Read `examples/autodial/results/<operator>.json`. `baseline.ncu` and successful `phases.<group>.trials[].ncu` include `launch`, `sections`, `rules`, `missing` or an error. Metrics preserve `name`, `unit`, `value` and optional `body`; inspect body rows for warp stalls and compute pipes, not just the console headers. Compare the same kernel and units against the baseline and best experiment. Never interpret missing counters as zero.
+- If results are missing, check `ncu --version`, `ncu --list-sections`, counter access, target selection and whether the operator uses TileLang `do_bench`. `profile` retries the latest **successful current** measurement without a new trial. Do not profile failed trials. If profiling is unavailable, state the limitation, do not invent a bottleneck, and only use benchmark-only exploration if consistent with the user's request.
 
-Inspect the compiler's current strings before editing. These commands do not benchmark anything:
+## Decide one next experiment
 
-```bash
-python .agents/skills/autodial-tuning/scripts/pipeline.py
-python .agents/skills/autodial-tuning/scripts/pipeline.py --stage optimization --check TirSimplify --expected 2
-```
+Compare `runs_ms`, `mean_ms`, best-so-far changes, failures and NCU deltas across recent experiments. Form one testable explanation. Select a group, bounded values or pass focus, and record the evidence and expected effect in `--reason`. The following are hypotheses, not automatic rules:
 
-`prologue` binds the target and checks frontend IR; `tile_lowering` handles warp specialization, software pipelining, layout and tile ops; `optimization` lowers buffers and loops through the host/device split; `epilogue` handles synchronization and launch lowering. This is independent of the loop annotations `schedule.pipeline_stage` and `schedule.pipeline_order`.
-
-Choose a search focus from the operator's actual loops and memory operations. In the generated wrapper's `tune(...)` call, leave `pipeline_focus=()` for broad exploration or prioritize pass names, e.g. `pipeline_focus=("VectorizeLoop", "UnrollLoop")` for a tiled GEMM with vectorized copies, or `pipeline_focus=("HoistIfThenElse", "MergeIfStmt")` for masked branches. This is a preference during exploration, not a fixed list of candidates or a restriction on later combinations.
-
-Use [PipelineOptimizer](scripts/pipeline.py) to combine any of these edits within one trial, including across stages:
-
-| Edit | Example or boundary |
+| NCU evidence to cross-check | Possible next experiment |
 |---|---|
-| Reorder | Swap adjacent movable calls within a stage; accumulate swaps across trials. |
-| Toggle a feature | `VectorizeLoop(enable_vectorize=False)` converts vectorized loops to serial loops. It is **not** deletion. `Simplify(simplify_arguments=True)` enables argument simplification. |
-| Change arguments | Try `HoistIfThenElse(variant="basic")` or adjust shared-memory `align_bytes` while preserving dynamic reuse flags. |
-| Insert | Add `Simplify` before `VectorizeLoop` or `TirSimplify` before `StorageRewrite`. |
-| Delete | Set copies to zero for optional optimizations such as `LoopUnswitching` or `MergeIfStmt`. |
-| Repeat | Set copies to two for a specific occurrence of a repeatable pass such as `Simplify` or `RemoveNoOp`. |
+| `SpeedOfLight`: SM vs memory throughput; `LaunchStats`: waves, grid and block sizes | Distinguish low parallelism from saturation before changing scheduling. Small grids can limit attainable occupancy regardless of register count. |
+| `Occupancy`: achieved vs theoretical, register/shared-memory block limits; `LaunchStats`: registers/thread and shared bytes | Try PTXAS register choices near an occupancy boundary, or reduce Schedule stages/buffer versions. Check spilling, eligible warps and actual latency; higher occupancy can lose. |
+| `MemoryWorkloadAnalysis`: bandwidth, cache hits, local spills; `WarpStateStats`: long/short scoreboard or barrier stalls | Try Schedule coalescing, cache policy, async instruction choice or buffering; Pipeline `VectorizeLoop` or `StorageRewrite`. Check whether stalls fall without excess traffic. |
+| `SchedulerStats`: eligible/issued warps, no eligible; `ComputeWorkloadAnalysis`: IPC, SM busy and pipe utilization | Probe Schedule warp policy or Pipeline `UnrollLoop`/`HoistIfThenElse`. Cross-check register pressure and whether issue starvation actually improves. |
 
-1. Measure the frozen configuration **without** `dials.pipeline` three times. Record `get_default_pipeline()` and the mean in `phases.pipeline.baseline`. If this fails, stop the phase and retain the earlier winner.
-2. Seed the Gaussian process with that baseline. Explore untried edit types, then refine promising measured combinations. Each round ranks unseen configurations by predicted latency, evaluates one and feeds back its result. Deduplicate by rendered strings; never precompute a fixed list of complete pipelines.
-3. Keep the compiler's validation, layout, required lowering, host/device split and synchronization boundaries intact. Use only the searcher's permitted edits and preserve all other calls, arguments and conditions. The allowlist does not prove correctness: retain the original checks, penalize failures and continue.
-4. Render each candidate afresh from the default calls and selected edits. Pass only changed stages as complete strings in `dials["pipeline"]` directly through the original benchmark and JIT. Never use globals, environment variables or leftover trial overrides. For example, `TirSimplify,VectorizeLoop,StorageRewrite` can become `TirSimplify,Simplify,VectorizeLoop(enable_vectorize=False),StorageRewrite` in one trial. Do not assume this is faster or attribute a joint gain to either edit alone.
-5. Inspect `phases.pipeline.trials[].edits` (zero-based original stage slots, before insertion/deletion), full overrides and `speedup_vs_default`. Report `phases.pipeline.best_vs_default` separately from overall speedup against the all-`None` baseline. Keep the default if no candidate beats it; write back a custom pipeline only if it also beats the historical best.
-
-For an explicitly requested Pipeline-only experiment, set `ROUNDS = {"ptxas": 0, "tir": 0, "schedule": 0, "pipeline": 20}`. Set `"pipeline": 0` to skip Pipeline search for a parameter-only run. `--pipeline-length` describes loop statements, not the number of Bayesian trials.
-
-## Configuration and Safety Rules
-
-- Keep all experiments on the current GPU and run configurations serially.
-- The generated wrapper must use the repository checkout as the authoritative TileLang import source.
-- The generated wrapper must be executable on its own; do not require a second `tune` command.
-- Treat the original operator's arguments, shapes, correctness checks, and benchmark backend as authoritative.
-- Do not add a second benchmark or a separate performance-analysis pass.
-- If a phase does not beat the current historical best, retain the previous best configuration and record that no improvement occurred.
-- Do not start a tuning experiment while implementing or validating this Skill unless the user explicitly asks for an experiment.
-
-## Commands
-
-From the repository root, generate the wrapper and then execute that wrapper directly:
+Choose **one** action, then reassess. Example alternatives, not a sequence:
 
 ```bash
-source ../.venv/bin/activate
-python .agents/skills/autodial-tuning/scripts/autodial.py create --operator flash_attention --source examples/flash_attention/example_gqa_bwd.py
-python examples/autodial/auto_flash_attention.py
+python "$wrapper" step ptxas --space '{"maxrregcount":[80,88,96,104]}' --reason 'Register-limited blocks; test a lower cap while checking spills'
+python "$wrapper" step schedule --space '{"num_stages":[2,3,4],"coalesced_width":[4,8]}' --reason 'Long scoreboard stalls; overlap global loads'
+python "$wrapper" step pipeline --focus VectorizeLoop --focus UnrollLoop --reason 'Low issue rate after coalescing; probe loop lowering'
 ```
 
-Use `--pipeline-length` when the operator's pipeline statement count cannot be inferred safely. Use `--buffer-name` repeatedly when the operator has per-buffer cache-policy names that are not obvious from its source.
+- `--space` maps dial names to lists of choices; a singleton pins a value. Unlisted dials stay at the cumulative winner, including `None`. Omit `--space` for the group's full generated space. See `_dimensions` and `_search_space` in [autodial.py](scripts/autodial.py) for supported values. Use nested lists for `pipeline_stage` and `pipeline_order` (one element per loop statement; order is a zero-based permutation), and objects for `per_buffer_cache_policy`.
+- [bayes.py](scripts/bayes.py) rebuilds the Gaussian process from matching measured configurations, penalizes failures and avoids duplicates. `--explore` (default `0.15`) gives a chance of a random unseen proposal within the bounds or outside the preferred Pipeline passes. Broaden or change a narrow/exhausted space deliberately. Do not repeat failed configurations blindly.
+- Each `step` validates, compiles/runs the original checks, measures and automatically profiles one successful candidate. `--no-profile` defers NCU; use `profile` before another step if needed. NCU errors do not replace timings or undo valid results. Inspect the recorded failure before continuing after a compiler, correctness, timeout or marker error.
+
+## Pipeline specifics
+
+Inspect the current pass sequences with `python .agents/skills/autodial-tuning/scripts/pipeline.py` or `--stage optimization --check TirSimplify --expected 2`. Compiler passes are separate from Schedule loop annotations. Use repeated `--focus PASS` to prioritize editable occurrences; omit it to explore broadly. [pipeline.py](scripts/pipeline.py) supports legal adjacent swaps, toggles, argument changes, insertion, deletion and repetition, including combinations. Keep validation, required lowering, host/device split and synchronization boundaries intact.
+
+The search renders changed stages from compiler defaults and injects them through `dials["pipeline"]`. It reuses the measured default Pipeline for **identical** non-Pipeline dials. If another group improved with a custom pipeline and no such control exists, the next Pipeline trial measures that default first. Compare `edits`, `default_experiment` and `speedup_vs_default`. A joint win does not establish that any individual edit is faster.
+
+## Stop and report
+
+Continue while gains exceed run-to-run variation or a concrete unresolved bottleneck justifies another probe. Narrow near a promising region, broaden on stagnation, skip irrelevant groups, and revisit earlier ones when a change moves the bottleneck. Switch or stop when comparable candidates plateau, failures dominate, or no likely gain justifies further cost. No group has a required minimum, maximum or order.
+
+```bash
+python "$wrapper" status
+python "$wrapper" finish --reason 'Gains are within measurement variation and the remaining stalls did not respond to the tested changes'
+```
+
+`finish` or the total ceiling writes only the historical best validated configuration to the wrapper's saved block. Report the stop reason, baseline and best means, total speedup, best configuration, wrapper and JSON paths. Include **all three groups**, even skipped ones: actual attempts, failures, incremental speedup and latency reduction. A group's factor multiplies `best_before_ms / historical_best_ms` over its visits, so interleaved gains are credited once; no gain is 1× / 0%. Explain the NCU evidence, uncertainty, regressions and any unprofiled results. Do not claim a speedup from counters alone.

@@ -1,11 +1,11 @@
-"""Generate standalone staged Bayesian tuning wrappers for TileLang CUDA examples."""
+"""Generate agent-directed, resumable Bayesian tuning wrappers for TileLang CUDA examples."""
 
 from __future__ import annotations
 
 import argparse
 import ast
-import copy
 import json
+import math
 import pprint
 import random
 import re
@@ -15,6 +15,7 @@ from pathlib import Path
 from typing import Any
 
 from bayes import BayesianOptimizer, Dimension
+from ncu import profile
 from runner import Evaluation, check_environment, evaluate, hardware_info
 
 
@@ -24,13 +25,6 @@ PTXAS_NAMES = (
     "force-store-cache",
     "opt-level",
     "maxrregcount",
-)
-TIR_NAMES = (
-    "auto_max_step",
-    "auto_max_extent",
-    "unroll_local_access",
-    "layout_cost_model",
-    "enable_async_copy",
 )
 SCHEDULE_NAMES = (
     "num_stages",
@@ -51,8 +45,7 @@ SCHEDULE_NAMES = (
     "buffer_versions",
     "per_buffer_cache_policy",
 )
-DEFAULT_ROUNDS = {"ptxas": 20, "tir": 40, "schedule": 60, "pipeline": 20}
-STAGES = tuple(DEFAULT_ROUNDS)
+STAGES = ("ptxas", "schedule", "pipeline")
 KNOWN_SOURCES = {
     "flash_attention": "examples/flash_attention/example_gqa_bwd.py",
     "gemm": "examples/gemm/example_gemm.py",
@@ -78,7 +71,6 @@ def repo_root() -> Path:
 def empty_config() -> dict[str, dict[str, Any]]:
     return {
         "ptxas": dict.fromkeys(PTXAS_NAMES),
-        "tir": dict.fromkeys(TIR_NAMES),
         "schedule": dict.fromkeys(SCHEDULE_NAMES),
     }
 
@@ -151,7 +143,7 @@ def create_wrapper(
     output.parent.mkdir(parents=True, exist_ok=True)
     source_value = str(source.relative_to(root)) if source.is_relative_to(root) else str(source)
     selected_entrypoint = entrypoint or _entrypoint(source)
-    selected_pipeline_length = pipeline_length or _infer_pipeline_length(operator, source)
+    selected_pipeline_length = _infer_pipeline_length(operator, source) if pipeline_length is None else pipeline_length
     selected_buffers = buffer_names or KNOWN_BUFFER_NAMES.get(operator, ())
     if selected_pipeline_length < 1:
         raise ValueError("pipeline_length must be positive")
@@ -171,14 +163,10 @@ OPERATOR = {operator!r}
 ENTRYPOINT = {selected_entrypoint!r}
 PIPELINE_LENGTH = {selected_pipeline_length}
 BUFFER_NAMES = {tuple(selected_buffers)!r}
-ROUNDS = {DEFAULT_ROUNDS!r}
-REPEATS = 3
-TIMEOUT_SECONDS = 300.0
-SEED = 0
 
 
 sys.path.insert(0, str(REPO_ROOT))
-sys.path.insert(0, str(SCRIPTS_DIR))
+sys.path.insert(1, str(SCRIPTS_DIR))
 _current_pythonpath = os.environ.get("PYTHONPATH")
 _pythonpath = [str(REPO_ROOT)]
 if _current_pythonpath:
@@ -195,7 +183,7 @@ def saved_config():
 
 def _load_source():
     sys.path.insert(0, str(REPO_ROOT))
-    sys.path.insert(0, str(SOURCE_FILE.parent))
+    sys.path.insert(1, str(SOURCE_FILE.parent))
     spec = importlib.util.spec_from_file_location(f"autodial_source_{{SOURCE_FILE.stem}}", SOURCE_FILE)
     if spec is None or spec.loader is None:
         raise ImportError(f"Could not load operator source: {{SOURCE_FILE}}")
@@ -218,11 +206,6 @@ def _run_tuning():
         root=REPO_ROOT,
         pipeline_length=PIPELINE_LENGTH,
         buffer_names=BUFFER_NAMES,
-        rounds=ROUNDS,
-        repeats=REPEATS,
-        timeout=TIMEOUT_SECONDS,
-        seed=SEED,
-        pipeline_focus=(),
     )
 
 
@@ -293,14 +276,6 @@ def _dimensions(stage: str, pipeline_length: int, buffer_names: tuple[str, ...],
             Dimension("opt-level", (0, 1, 2, 3)),
             Dimension("maxrregcount", tuple(list(range(16, 256, 8)) + [255])),
         ]
-    if stage == "tir":
-        return [
-            Dimension("auto_max_step", (0, 1, 2, 4, 8, 16, 32, 64, 128, 256, 512)),
-            Dimension("auto_max_extent", (0, 1, 2, 4, 8, 16, 32, 64, 128, 256)),
-            Dimension("unroll_local_access", (False, True)),
-            Dimension("layout_cost_model", ("register-count", "io-aware")),
-            Dimension("enable_async_copy", (False, True)),
-        ]
     if stage != "schedule":
         raise ValueError(f"Unknown tuning stage: {stage}")
     return [
@@ -324,29 +299,40 @@ def _dimensions(stage: str, pipeline_length: int, buffer_names: tuple[str, ...],
     ]
 
 
-def _compose_config(fixed: dict[str, dict[str, Any]], stage: str, point: dict[str, Any]) -> dict[str, dict[str, Any]]:
-    config = copy.deepcopy(fixed)
-    for name, value in point.items():
-        config[stage][name] = copy.deepcopy(value)
-    return config
+def _search_space(stage, settings, space):
+    dimensions = _dimensions(stage, settings["pipeline_length"], tuple(settings["buffer_names"]), settings["seed"])
+    if space is None:
+        return dimensions
+    if not isinstance(space, dict) or not space:
+        raise ValueError("--space must be a nonempty JSON object of dial names to value lists")
+    defaults = {dimension.name: dimension.values for dimension in dimensions}
+    result = []
+    for name, values in space.items():
+        if name not in defaults or not isinstance(values, list) or not values:
+            raise ValueError(f"Expected a nonempty list for a known {stage} dial: {name}")
+        for value in values:
+            if name in ("pipeline_stage", "pipeline_order"):
+                valid = isinstance(value, list) and len(value) == settings["pipeline_length"]
+            elif name == "per_buffer_cache_policy":
+                valid = isinstance(value, dict)
+            elif name == "maxrregcount":
+                valid = type(value) is int and 1 <= value <= 255
+            else:
+                valid = any(type(value) is type(option) and value == option for option in defaults[name])
+            if not valid:
+                raise ValueError(f"Invalid {stage}.{name} choice: {value!r}")
+            if name in ("pipeline_stage", "pipeline_order", "per_buffer_cache_policy"):
+                _validate_config({stage: {name: value}})
+        result.append(Dimension(name, tuple(values)))
+    return result
 
 
 def _validate_config(config: dict[str, dict[str, Any]]) -> None:
-    from tilelang.cuda.compile_options import merge_dials, ptxas, schedule, tir
+    from tilelang.cuda.compile_options import merge_dials, ptxas, schedule
 
-    compiler_ptxas_names = tuple(ptxas.PTXAS_OPTIONS.values())
-    compiler_tir_names = tuple(name for names in tir.TIR_OPTIONS.values() for name in (names if isinstance(names, tuple) else (names,)))
-    compiler_schedule_names = tuple(schedule.SCHEDULE_OPTIONS.values())
-    schemas_match = (
-        set(compiler_ptxas_names) == set(PTXAS_NAMES)
-        and set(compiler_tir_names) == set(TIR_NAMES)
-        and set(compiler_schedule_names) == set(SCHEDULE_NAMES)
-    )
-    if not schemas_match:
-        raise RuntimeError("TileLang compile-option schemas no longer match the AutoDial 27-dial schema")
+    if set(ptxas.PTXAS_OPTIONS.values()) != set(PTXAS_NAMES) or set(schedule.SCHEDULE_OPTIONS.values()) != set(SCHEDULE_NAMES):
+        raise RuntimeError("TileLang compile-option schemas no longer match AutoDial")
     merged = merge_dials(config)
-    schedule.get_schedule_options(merged)
-    tir.get_tir_options(merged)
     ptxas.get_ptxas_options(merged)
 
 
@@ -355,156 +341,6 @@ def _save_record(path: Path, record: dict[str, Any]) -> None:
     temporary = path.with_suffix(path.suffix + ".tmp")
     temporary.write_text(json.dumps(record, indent=2, sort_keys=True, default=str) + "\n")
     temporary.replace(path)
-
-
-def _speedup(baseline_ms: float | None, latency_ms: float | None) -> float | None:
-    if baseline_ms is None or latency_ms is None or latency_ms <= 0:
-        return None
-    return baseline_ms / latency_ms
-
-
-def _print_summary(record: dict[str, Any]) -> None:
-    baseline_ms = record["baseline"].get("mean_ms")
-    print("\n| Stage | Time (ms) | Speedup |")
-    print("|---|---:|---:|")
-    print(f"| Baseline | {baseline_ms:.6f} | 1.0000x |")
-    for stage in record["phases"]:
-        summary = record["phases"][stage]["best_after_phase"]
-        latency = summary.get("latency_ms")
-        speedup = summary.get("speedup")
-        latency_text = "n/a" if latency is None else f"{latency:.6f}"
-        speedup_text = "n/a" if speedup is None else f"{speedup:.4f}x"
-        print(f"| {stage.upper()} | {latency_text} | {speedup_text} |")
-    pipeline = record["phases"]["pipeline"]
-    if "best_vs_default" in pipeline:
-        best = pipeline["best_vs_default"]
-        print(f"\nPipeline default: {pipeline['baseline']['mean_ms']:.6f} ms; best: {best['latency_ms']:.6f} ms ({best['speedup']:.4f}x)")
-    elif "baseline" in pipeline:
-        print(f"\nPipeline skipped: {pipeline['baseline']['error']}")
-    print("\nFinal configuration:")
-    print(json.dumps(record["best"]["config"], indent=2, sort_keys=True))
-    print(f"\nExperiment record: {record['result_path']}")
-
-
-def tune(
-    operator: str,
-    wrapper: Path,
-    *,
-    root: Path,
-    pipeline_length: int,
-    buffer_names: tuple[str, ...],
-    rounds: dict[str, int],
-    repeats: int,
-    timeout: float,
-    seed: int,
-    pipeline_focus: tuple[str, ...] = (),
-) -> dict[str, Any]:
-    operator = _operator_name(operator)
-    phases = {stage: {"rounds": rounds.get(stage, DEFAULT_ROUNDS[stage]), "trials": []} for stage in STAGES}
-    result_path = root / "examples/autodial/results" / f"{operator}.json"
-    record: dict[str, Any] = {
-        "schema_version": 1,
-        "operator": operator,
-        "wrapper": str(wrapper.relative_to(root)),
-        "hardware": hardware_info(),
-        "baseline": {},
-        "phases": phases,
-        "best": {},
-        "result_path": str(result_path.relative_to(root)),
-    }
-
-    baseline_config = empty_config()
-    baseline = evaluate(wrapper, baseline_config, repo_root=root, repeats=repeats, timeout=timeout)
-    record["baseline"] = {"config": baseline_config, **baseline.as_dict(), "speedup": 1.0 if baseline.mean_ms else None}
-    if baseline.status != "ok" or baseline.mean_ms is None:
-        _save_record(result_path, record)
-        raise RuntimeError(f"Baseline failed: {baseline.error}")
-
-    best_config = baseline_config
-    best_latency = baseline.mean_ms
-    record["best"] = {"config": copy.deepcopy(best_config), "latency_ms": best_latency, "speedup": 1.0}
-    _save_record(result_path, record)
-
-    for stage_index, (stage, phase) in enumerate(phases.items()):
-        stage_seed = seed + stage_index * 1009
-        phase_start = best_latency
-        fixed = copy.deepcopy(best_config)
-        num_rounds = phase["rounds"]
-        if stage == "pipeline" and num_rounds:
-            from pipeline import PipelineOptimizer
-
-            optimizer = PipelineOptimizer(seed=stage_seed, schedule=fixed["schedule"], focus=pipeline_focus)
-            phase["focus"] = list(pipeline_focus)
-            default = evaluate(wrapper, fixed, repo_root=root, repeats=repeats, timeout=timeout)
-            phase["baseline"] = {"config": fixed, "pipeline": optimizer.defaults, **default.as_dict()}
-            if default.status == "ok" and default.mean_ms is not None:
-                optimizer.observe(optimizer.default_point, default.mean_ms)
-                phase["best_vs_default"] = {"config": fixed, "latency_ms": default.mean_ms, "speedup": 1.0}
-                best_latency = min(best_latency, default.mean_ms)
-                phase_start = best_latency
-                record["best"] = {"config": fixed, "latency_ms": best_latency, "speedup": _speedup(baseline.mean_ms, best_latency)}
-            else:
-                phase["status"] = "baseline_failed"
-                num_rounds = 0
-            _save_record(result_path, record)
-        elif num_rounds:
-            dimensions = _dimensions(stage, pipeline_length, buffer_names, stage_seed)
-            optimizer = BayesianOptimizer(dimensions, seed=stage_seed)
-        for round_index in range(1, num_rounds + 1):
-            point = optimizer.suggest()
-            if stage == "pipeline":
-                candidate = {**fixed, "pipeline": optimizer.overrides(point)}
-            else:
-                candidate = _compose_config(fixed, stage, point)
-            try:
-                _validate_config(candidate)
-                evaluation = evaluate(wrapper, candidate, repo_root=root, repeats=repeats, timeout=timeout)
-            except Exception as exc:
-                evaluation = Evaluation("failed", [], None, f"configuration validation failed: {exc}")
-            valid = evaluation.status == "ok" and evaluation.mean_ms is not None
-            optimizer.observe(point, evaluation.mean_ms if valid else best_latency * 1000.0 + 1.0)
-
-            improved = valid and evaluation.mean_ms < best_latency
-            if improved:
-                best_latency = evaluation.mean_ms
-                best_config = copy.deepcopy(candidate)
-            trial = {
-                "round": round_index,
-                "config": candidate,
-                **evaluation.as_dict(),
-                "improved": improved,
-                "historical_best_ms": best_latency,
-                "speedup": _speedup(baseline.mean_ms, best_latency),
-            }
-            if stage == "pipeline":
-                trial["edits"] = optimizer.changes(point)
-                trial["speedup_vs_default"] = _speedup(phase["baseline"]["mean_ms"], evaluation.mean_ms) if valid else None
-                if valid and evaluation.mean_ms < phase["best_vs_default"]["latency_ms"]:
-                    phase["best_vs_default"] = {
-                        "config": candidate,
-                        "latency_ms": evaluation.mean_ms,
-                        "speedup": trial["speedup_vs_default"],
-                    }
-            phase["trials"].append(trial)
-            record["best"] = {
-                "config": copy.deepcopy(best_config),
-                "latency_ms": best_latency,
-                "speedup": _speedup(baseline.mean_ms, best_latency),
-            }
-            _save_record(result_path, record)
-
-        phase["improved"] = best_latency < phase_start
-        phase["best_after_phase"] = {
-            "config": copy.deepcopy(best_config),
-            "latency_ms": best_latency,
-            "speedup": _speedup(baseline.mean_ms, best_latency),
-        }
-        _save_record(result_path, record)
-
-    _write_back_config(wrapper, best_config)
-    _save_record(result_path, record)
-    _print_summary(record)
-    return record
 
 
 def _write_back_config(wrapper: Path, config: dict[str, dict[str, Any]]) -> None:
@@ -517,77 +353,274 @@ def _write_back_config(wrapper: Path, config: dict[str, dict[str, Any]]) -> None
     wrapper.write_text(updated)
 
 
-def _add_common_tuning_arguments(parser: argparse.ArgumentParser) -> None:
-    parser.add_argument("--pipeline-length", type=int)
-    parser.add_argument("--buffer-name", action="append", default=[])
-    parser.add_argument("--seed", type=int, default=0)
+def _history(record):
+    trials = [trial for phase in record["phases"].values() for trial in phase["trials"]]
+    return [record["baseline"], *sorted(trials, key=lambda trial: trial["experiment"])]
+
+
+def _observe(optimizer, point, measurement, best_ms):
+    cost = measurement["mean_ms"] if measurement["status"] == "ok" else best_ms * 1000.0 + 1.0
+    optimizer.observe(point, cost)
+
+
+def _pipeline_candidate(record, history, seed, args):
+    """Rebuild the GP for the current non-Pipeline dials using rendered, measured configurations."""
+    from pipeline import PipelineOptimizer
+
+    if args.space is not None:
+        raise ValueError("Use --focus rather than --space for Pipeline")
+    fixed = record["best"]["config"].copy()
+    fixed.pop("pipeline", None)
+    optimizer = PipelineOptimizer(seed=seed, schedule=fixed["schedule"], focus=tuple(args.focus))
+    default = next((item for item in history if item["config"] == fixed), None)
+    if default is None:
+        return fixed, {"edits": {}, "default_pipeline": optimizer.defaults}
+    if default["status"] != "ok":
+        raise ValueError("The default Pipeline failed for these dials; change dials before retrying")
+    optimizer.observe(optimizer.default_point, default["mean_ms"])
+    phase = record["phases"]["pipeline"]
+    phase["defaults"] = optimizer.defaults
+    points = {}
+    for item in history:
+        config = item["config"]
+        if "pipeline" not in config:
+            continue
+        key = json.dumps(config["pipeline"], sort_keys=True)
+        if "pipeline_point" in item:
+            points[key] = {**optimizer.default_point, **item["pipeline_point"]}
+        if all(config[group] == values for group, values in fixed.items()):
+            _observe(optimizer, points[key], item, record["best"]["latency_ms"])
+    point = optimizer.suggest(exploration=args.explore)
+    return {**fixed, "pipeline": optimizer.overrides(point)}, {
+        "edits": optimizer.changes(point),
+        "pipeline_point": {name: value for name, value in point.items() if value != optimizer.default_point[name]},
+        "default_experiment": default["experiment"],
+        "default_ms": default["mean_ms"],
+    }
+
+
+def _candidate(record, args):
+    history = _history(record)
+    settings = record["settings"]
+    seed = settings["seed"] + len(history)
+    stage = args.stage
+    if stage == "pipeline":
+        return _pipeline_candidate(record, history, seed, args)
+    if args.focus:
+        raise ValueError("--focus is only available for Pipeline")
+    dimensions = _search_space(stage, settings, args.space)
+    optimizer = BayesianOptimizer(dimensions, seed=seed)
+    fixed = record["best"]["config"]
+    for item in history:
+        config = item["config"]
+        point = {dial.name: config[stage][dial.name] for dial in dimensions}
+        if config != {**fixed, stage: {**fixed[stage], **point}}:
+            continue
+        if all(point[dial.name] in dial.values for dial in dimensions):
+            _observe(optimizer, point, item, record["best"]["latency_ms"])
+    point = optimizer.suggest(exploration=args.explore)
+    return {**fixed, stage: {**fixed[stage], **point}}, {"point": point}
+
+
+def _measure(wrapper, root, settings, config):
+    try:
+        _validate_config(config)
+        result = evaluate(wrapper, config, repo_root=root, repeats=settings["repeats"], timeout=settings["timeout"])
+    except Exception as exc:
+        result = Evaluation("failed", [], None, str(exc))
+    return {"config": config, **result.as_dict()}
+
+
+def _step(record, args, wrapper, root):
+    if not 0 <= args.explore <= 1:
+        raise ValueError("--explore must be between 0 and 1")
+    candidate, details = _candidate(record, args)
+    phase = record["phases"][args.stage]
+    previous = record["best"]["latency_ms"]
+    trial = {
+        "experiment": record["used"] + 1,
+        "round": phase["rounds"] + 1,
+        "stage": args.stage,
+        "decision": {key: getattr(args, key) for key in ("reason", "space", "focus", "explore")},
+        "best_before_ms": previous,
+        **details,
+        **_measure(wrapper, root, record["settings"], candidate),
+    }
+    valid = trial["status"] == "ok"
+    if "default_ms" in trial:
+        trial["speedup_vs_default"] = trial["default_ms"] / trial["mean_ms"] if valid else None
+    trial["improved"] = valid and trial["mean_ms"] < previous
+    if trial["improved"]:
+        record["best"] = {
+            "config": candidate,
+            "latency_ms": trial["mean_ms"],
+            "speedup": record["baseline"]["mean_ms"] / trial["mean_ms"],
+            "experiment": trial["experiment"],
+        }
+    trial["historical_best_ms"] = record["best"]["latency_ms"]
+    trial["speedup"] = record["best"]["speedup"]
+    phase["trials"].append(trial)
+    phase["rounds"] += 1
+    phase["failed"] += int(not valid)
+    phase["speedup"] *= previous / trial["historical_best_ms"]
+    phase["latency_reduction_pct"] = 100 * (1 - 1 / phase["speedup"])
+    record["used"] += 1
+    return trial
+
+
+def _print_summary(record):
+    last = _history(record)[-1]
+    print(f"{record['status']}: {record['used']}/{record['settings']['budget']} candidates; {record['result_path']}")
+    print(f"Last: {last['stage']} #{last['experiment']} {last['status']} {last['runs_ms']} ms; mean: {last['mean_ms']} ms")
+    print(f"JIT kernels: {last['kernels']}; NCU target: {record['kernel']}")
+    if last["error"]:
+        print(last["error"])
+    if "point" in last or "edits" in last:
+        print(json.dumps(last.get("point", last.get("edits"))))
+    ncu = last.get("ncu", {})
+    print("NCU:", ncu.get("status", "not collected"), ncu.get("error", ""), ncu.get("missing", ""))
+    for section, metrics in ncu.get("sections", {}).items():
+        print(section, ", ".join(f"{metric['name']}={metric['value']}{metric['unit']}" for metric in metrics if "body" not in metric))
+    if not record.get("best"):
+        return
+    print("\n| Group | Trials | Failed | Speedup | Latency reduction |")
+    print("|---|---:|---:|---:|---:|")
+    for stage, phase in record["phases"].items():
+        print(
+            f"| {stage.upper()} | {phase['rounds']} | {phase['failed']} | {phase['speedup']:.4f}x | {phase['latency_reduction_pct']:.2f}% |"
+        )
+    best = record["best"]
+    print(f"Total: {record['baseline']['mean_ms']:.6f} -> {best['latency_ms']:.6f} ms ({best['speedup']:.4f}x), best #{best['experiment']}")
+    if record["status"] == "finished":
+        print(record["stop_reason"])
+        print(json.dumps(best["config"], indent=2))
+
+
+def _arguments(argv):
+    parser = argparse.ArgumentParser(description="Run one agent-directed AutoDial action and save its result.")
+    actions = parser.add_subparsers(dest="action")
+    start = actions.add_parser("start", help="measure and profile all-default dials")
+    start.add_argument("--budget", type=int, default=100, help="total candidate ceiling, including failed attempts")
+    start.add_argument("--repeats", type=int, default=3)
+    start.add_argument("--timeout", type=float, default=300.0)
+    start.add_argument("--seed", type=int, default=0)
+    start.add_argument("--kernel", help="exact CUDA device function name")
+    start.add_argument("--restart", action="store_true", help="replace an existing result file")
+    step = actions.add_parser("step", help="propose, validate, measure and profile one candidate")
+    step.add_argument("stage", choices=STAGES)
+    step.add_argument("--space", type=json.loads, help="JSON dial-to-values map; unlisted dials stay fixed")
+    step.add_argument("--focus", action="append", default=[], help="prioritize this editable Pipeline pass (repeatable)")
+    step.add_argument("--explore", type=float, default=0.15, help="probability of random exploration")
+    step.add_argument("--no-profile", action="store_true")
+    step.add_argument("--reason", required=True)
+    actions.add_parser("profile", help="profile the current measurement if it passed").add_argument("--kernel")
+    actions.add_parser("status", help="show latest measurement and cumulative gains")
+    actions.add_parser("finish", help="write back the best validated dials").add_argument("--reason", required=True)
+    return parser.parse_args(argv)
+
+
+def tune(operator, wrapper, *, root, pipeline_length, buffer_names, argv=None):
+    """Return control to the agent after each measurement, including the initial baseline."""
+    args = _arguments(argv)
+    operator = _operator_name(operator)
+    path = root / "examples/autodial/results" / f"{operator}.json"
+    if not args.action:
+        args = _arguments(["status" if path.exists() else "start"])
+    if args.action == "start":
+        if path.exists() and not args.restart:
+            raise FileExistsError(f"{path} exists; resume with status or explicitly start --restart")
+        if args.budget < 1 or args.repeats < 1 or not math.isfinite(args.timeout) or args.timeout <= 0 or args.seed < 0:
+            raise ValueError("Budget, repeats and timeout must be positive; seed must be nonnegative")
+        settings = {key: getattr(args, key) for key in ("budget", "repeats", "timeout", "seed")}
+        settings.update(pipeline_length=pipeline_length, buffer_names=list(buffer_names))
+        record = {
+            "schema_version": 2,
+            "operator": operator,
+            "hardware": hardware_info(),
+            "wrapper": str(wrapper.relative_to(root)),
+            "result_path": str(path.relative_to(root)),
+            "settings": settings,
+            "kernel": args.kernel,
+            "status": "active",
+            "used": 0,
+            "phases": {stage: {"trials": [], "rounds": 0, "failed": 0, "speedup": 1.0, "latency_reduction_pct": 0.0} for stage in STAGES},
+        }
+        baseline = {"experiment": 0, "stage": "baseline", **_measure(wrapper, root, settings, empty_config())}
+        record["baseline"] = baseline
+        if baseline["status"] != "ok":
+            record["status"] = "baseline_failed"
+            _save_record(path, record)
+            raise RuntimeError(f"Baseline failed: {baseline['error']}")
+        record["best"] = {"config": baseline["config"], "latency_ms": baseline["mean_ms"], "speedup": 1.0, "experiment": 0}
+    else:
+        record = json.loads(path.read_text())
+        if record.get("schema_version") != 2 or record["wrapper"] != str(wrapper.relative_to(root)):
+            raise ValueError("Incompatible AutoDial result; back it up before using start --restart")
+        if args.action == "status":
+            _print_summary(record)
+            return record
+        if set(record["phases"]) != set(STAGES):
+            raise ValueError("AutoDial tuning groups changed; back up the result before using start --restart")
+        settings = record["settings"]
+        if settings["pipeline_length"] != pipeline_length or settings["buffer_names"] != list(buffer_names):
+            raise ValueError("Wrapper search dimensions changed; do not mix tuning sessions")
+        if record["status"] != "active" and not (args.action == "profile" and record["status"] == "finished"):
+            raise ValueError(f"Session is {record['status']}; no further trials allowed")
+        if args.action != "finish" and hardware_info() != record["hardware"]:
+            raise ValueError("Hardware or runtime changed; do not combine measurements from different environments")
+        if args.action == "step":
+            if record["used"] >= settings["budget"]:
+                raise ValueError("Candidate budget exhausted; use finish")
+            _step(record, args, wrapper, root)
+
+    if args.action != "finish":
+        last = _history(record)[-1]
+        if args.action == "profile" and last["status"] != "ok":
+            raise ValueError("Cannot profile an unsuccessful trial")
+        if last["status"] == "ok" and not getattr(args, "no_profile", False):
+            _save_record(path, record)
+            kernel = getattr(args, "kernel", None) or record["kernel"]
+            try:
+                last["ncu"] = profile(wrapper, last, repo_root=root, kernel=kernel, timeout=settings["timeout"])
+            except Exception as exc:
+                last["ncu"] = {"status": "failed", "error": str(exc)}
+            if last["ncu"].get("launch"):
+                record["kernel"] = last["ncu"]["launch"]["Kernel Name"]
+    if args.action == "finish" or (record["used"] >= settings["budget"] and record["status"] == "active"):
+        record["stop_reason"] = args.reason if args.action == "finish" else "Candidate budget reached"
+        _write_back_config(wrapper, record["best"]["config"])
+        record["status"] = "finished"
+    _save_record(path, record)
+    _print_summary(record)
+    return record
 
 
 def main(argv: list[str] | None = None) -> None:
     root = repo_root()
     sys.path.insert(0, str(root))
     parser = argparse.ArgumentParser(description=__doc__)
-    subparsers = parser.add_subparsers(dest="command", required=True)
-
-    subparsers.add_parser("check-env", help="check CUDA, GPU, Compute Capability, and TileLang import")
-
-    create_parser = subparsers.add_parser("create", help="create an isolated operator wrapper")
-    create_parser.add_argument("--operator", required=True)
-    create_parser.add_argument("--source")
-    create_parser.add_argument("--entrypoint")
-    _add_common_tuning_arguments(create_parser)
-
-    tune_parser = subparsers.add_parser("tune", help="run baseline and staged Bayesian tuning")
-    tune_parser.add_argument("--operator", required=True)
-    tune_parser.add_argument("--wrapper")
-    tune_parser.add_argument("--source")
-    _add_common_tuning_arguments(tune_parser)
-    tune_parser.add_argument("--repeats", type=int, default=3)
-    tune_parser.add_argument("--timeout", type=float, default=300.0)
-    for stage, count in DEFAULT_ROUNDS.items():
-        tune_parser.add_argument(f"--{stage}-rounds", type=int, default=count)
-
+    commands = parser.add_subparsers(dest="command", required=True)
+    commands.add_parser("check-env", help="check CUDA and the TileLang import")
+    create = commands.add_parser("create", help="create an isolated operator wrapper")
+    create.add_argument("--operator", required=True)
+    create.add_argument("--source")
+    create.add_argument("--entrypoint")
+    create.add_argument("--pipeline-length", type=int)
+    create.add_argument("--buffer-name", action="append", default=[])
     args = parser.parse_args(argv)
     if args.command == "check-env":
         check_environment()
         return
-
     operator = _operator_name(args.operator)
-    source = _find_source(operator, root, args.source)
-    pipeline_length = args.pipeline_length or _infer_pipeline_length(operator, source)
-    buffer_names = tuple(args.buffer_name) or KNOWN_BUFFER_NAMES.get(operator, ())
-
-    if args.command == "create":
-        output = create_wrapper(
-            operator,
-            source,
-            root=root,
-            entrypoint=args.entrypoint,
-            pipeline_length=pipeline_length,
-            buffer_names=buffer_names,
-        )
-        print(output.relative_to(root))
-        return
-
-    wrapper = (root / args.wrapper).resolve() if args.wrapper else root / "examples/autodial" / f"auto_{operator}.py"
-    if not wrapper.is_file():
-        create_wrapper(operator, source, root=root, pipeline_length=pipeline_length, buffer_names=buffer_names)
-    if args.repeats < 1:
-        raise ValueError("--repeats must be positive")
-    rounds = {stage: getattr(args, f"{stage}_rounds") for stage in STAGES}
-    if any(value < 0 for value in rounds.values()):
-        raise ValueError("round counts must be nonnegative")
-    tune(
+    output = create_wrapper(
         operator,
-        wrapper,
+        _find_source(operator, root, args.source),
         root=root,
-        pipeline_length=pipeline_length,
-        buffer_names=buffer_names,
-        rounds=rounds,
-        repeats=args.repeats,
-        timeout=args.timeout,
-        seed=args.seed,
+        entrypoint=args.entrypoint,
+        pipeline_length=args.pipeline_length,
+        buffer_names=tuple(args.buffer_name),
     )
+    print(output.relative_to(root))
 
 
 if __name__ == "__main__":

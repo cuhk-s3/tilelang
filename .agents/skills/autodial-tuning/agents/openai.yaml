@@ -1,4 +1,4 @@
 interface:
   display_name: "TileLang AutoDial Tuning"
-  short_description: "Tune CUDA dials, compiler pass choices, arguments and order"
-  default_prompt: "Use $autodial-tuning to tune the existing TileLang CUDA operator's dials and combine compiler pass edits without changing its source or compiler code."
+  short_description: "Guide Bayesian TileLang tuning with Nsight Compute metrics"
+  default_prompt: "Use $autodial-tuning to benchmark and profile the existing TileLang CUDA operator, adapt the search after each trial, and report per-group gains and total speedup without changing the operator or compiler."

@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 import math
 from dataclasses import dataclass
+from itertools import product
 from typing import Any
 
 
@@ -55,6 +56,10 @@ class BayesianOptimizer:
         return self.np.asarray(encoded, dtype=float)
 
     def _candidate_points(self) -> list[dict[str, Any]]:
+        if math.prod(len(dimension.values) for dimension in self.dimensions) <= self.candidate_count:
+            names = [dimension.name for dimension in self.dimensions]
+            points = (dict(zip(names, values, strict=True)) for values in product(*(dimension.values for dimension in self.dimensions)))
+            return [point for point in points if self._point_key(point) not in self._seen]
         candidates: list[dict[str, Any]] = []
         local_seen = set(self._seen)
         attempts = 0
@@ -68,10 +73,16 @@ class BayesianOptimizer:
                 candidates.append(point)
         return candidates
 
-    def suggest(self) -> dict[str, Any]:
+    def _preferred_points(self, candidates):
+        return candidates
+
+    def suggest(self, *, exploration: float = 0.0) -> dict[str, Any]:
         candidates = self._candidate_points()
         if not candidates:
             raise RuntimeError("The Bayesian search space is exhausted")
+        if exploration and self.rng.random() < exploration:
+            return candidates[int(self.rng.integers(len(candidates)))]
+        candidates = self._preferred_points(candidates)
         if not self.observations:
             return candidates[int(self.rng.integers(len(candidates)))]
 

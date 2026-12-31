@@ -12,7 +12,7 @@ From a generated wrapper (the scripts directory is on sys.path)::
     gemm = jit_with_pipeline(_load_source().matmul, {"optimization": edited}, dials=saved_config())
     kernel = gemm.compile(M=256, N=256, K=256, block_M=128, block_N=128, block_K=32)
 
-The fourth Bayesian phase uses PipelineOptimizer to combine these kinds of edits.
+PipelineOptimizer combines these kinds of edits in agent-directed trials.
 """
 
 from __future__ import annotations
@@ -106,11 +106,12 @@ class PipelineOptimizer(BayesianOptimizer):
         self.default_point = {}
         self.groups = {}
         self.swaps = []
+        editable = set()
         for stage, sequence in self.defaults.items():
             source = f"[{sequence}]"
             nodes = ast.parse(source, mode="eval").body.elts
             self.tokens[stage] = []
-            self.default_point[stage] = tuple(range(len(nodes)))
+            self.default_point[stage] = list(range(len(nodes)))
             names = [call.name for call in parse_pipeline_stage(sequence)]
             for index, (node, name) in enumerate(zip(nodes, names, strict=True)):
                 token = ast.get_source_segment(source, node)
@@ -129,6 +130,7 @@ class PipelineOptimizer(BayesianOptimizer):
                     copies = (0, 1) if name in optional else (1,)
                     choices["copies"] = copies + (2,) if name in repeatable else copies
                 if choices:
+                    editable.add(name)
                     group = [Dimension(f"{slot}.{kind}", values) for kind, values in choices.items()]
                     self.groups[slot] = group
                     self.dimensions.extend(group)
@@ -137,6 +139,9 @@ class PipelineOptimizer(BayesianOptimizer):
             for index, (left, right) in enumerate(zip(names, names[1:])):
                 if left in movable and right in movable:
                     self.swaps.append((stage, index))
+                    editable.update((left, right))
+        if unknown := set(focus) - editable:
+            raise ValueError(f"Unavailable Pipeline focus {sorted(unknown)}; editable passes: {sorted(editable)}")
 
     def overrides(self, point):
         """Expand each slot after permutation, keeping inserts attached to their target."""
@@ -186,7 +191,7 @@ class PipelineOptimizer(BayesianOptimizer):
         for stage, index in self.swaps:
             order = list(point[stage])
             order[index], order[index + 1] = order[index + 1], order[index]
-            yield {**point, stage: tuple(order)}
+            yield {**point, stage: order}
         for slot, group in self.groups.items():
             for values in product(*(dial.values for dial in group)):
                 patch = {dial.name: value for dial, value in zip(group, values, strict=True)}
@@ -209,12 +214,14 @@ class PipelineOptimizer(BayesianOptimizer):
                     seen.add(key)
                     candidates.append(neighbor)
         self.rng.shuffle(candidates)
+        return candidates
+
+    def _preferred_points(self, candidates):
+        if self.focus_slots:
+            focused = [point for point in candidates if any(key.rsplit(".", 1)[0] in self.focus_slots for key in self.changes(point))]
+            candidates = focused or candidates
         tried = {kind for point, _ in self.observations for kind in self._kinds(point)}
         exploring = [point for point in candidates if self._kinds(point) - tried]
-        if exploring and self.focus_slots:
-            focused = [point for point in exploring if any(key.rsplit(".", 1)[0] in self.focus_slots for key in self.changes(point))]
-            if focused:
-                return focused
         return exploring or candidates
 
     def _kinds(self, point):
