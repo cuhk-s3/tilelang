@@ -1,0 +1,151 @@
+{
+  "baseline": {
+    "config": {
+      "ptxas": {
+        "force-load-cache": null,
+        "force-store-cache": null,
+        "maxrregcount": null,
+        "opt-level": null,
+        "register-usage-level": null
+      },
+      "schedule": {
+        "auto_max_extent": null,
+        "auto_max_step": null,
+        "buffer_reuse": null,
+        "buffer_versions": null,
+        "coalesced_width": null,
+        "enable_async_copy": null,
+        "epilogue_fusion": null,
+        "gemm_warp_policy": null,
+        "hoist_invariant_load": null,
+        "layout_cost_model": null,
+        "loop_fusion": null,
+        "loop_interchange": null,
+        "per_buffer_cache_policy": null,
+        "pipeline_order": null,
+        "pipeline_stage": null,
+        "prefer_instruction": null,
+        "reduction_fusion": null,
+        "reuse_predicate": null,
+        "synchronization": null,
+        "tile_grouping": null,
+        "unroll_local_access": null
+      }
+    },
+    "error": null,
+    "experiment": 0,
+    "kernels": [
+      "flash_bwd_kernel",
+      "flash_bwd_post_kernel",
+      "flash_bwd_prep_kernel",
+      "flash_fwd_kernel"
+    ],
+    "mean_ms": 43.96531677246094,
+    "ncu": {
+      "error": "No NCU details for flash_bwd_kernel: ==PROF== Connected to process 1267936 (/usr/bin/python3.12)\n==PROF== Disconnected from process 1267936\n==WARNING== No kernels were profiled.\n==WARNING== Profiling kernels launched by child processes requires the --target-processes all option.\n==WARNING== Note that specified NVTX include expressions match only push/pop ranges.\n==WARNING== Refer https://docs.nvidia.com/nsight-compute/NsightComputeCli/index.html#nvtx-filtering for NVTX Filtering usage.\n",
+      "status": "failed"
+    },
+    "runs_ms": [
+      43.637184143066406,
+      44.335968017578125,
+      43.92279815673828
+    ],
+    "stage": "baseline",
+    "status": "ok"
+  },
+  "best": {
+    "config": {
+      "ptxas": {
+        "force-load-cache": null,
+        "force-store-cache": null,
+        "maxrregcount": null,
+        "opt-level": null,
+        "register-usage-level": null
+      },
+      "schedule": {
+        "auto_max_extent": null,
+        "auto_max_step": null,
+        "buffer_reuse": null,
+        "buffer_versions": null,
+        "coalesced_width": null,
+        "enable_async_copy": null,
+        "epilogue_fusion": null,
+        "gemm_warp_policy": null,
+        "hoist_invariant_load": null,
+        "layout_cost_model": null,
+        "loop_fusion": null,
+        "loop_interchange": null,
+        "per_buffer_cache_policy": null,
+        "pipeline_order": null,
+        "pipeline_stage": null,
+        "prefer_instruction": null,
+        "reduction_fusion": null,
+        "reuse_predicate": null,
+        "synchronization": null,
+        "tile_grouping": null,
+        "unroll_local_access": null
+      }
+    },
+    "experiment": 0,
+    "latency_ms": 43.96531677246094,
+    "speedup": 1.0
+  },
+  "hardware": {
+    "compute_capability": "12.1",
+    "cuda_version": "13.0",
+    "device_index": 0,
+    "gpu": "NVIDIA GB10",
+    "gpu_uuid": "951bc0e4-17da-9b9d-9cf6-1e1d920d7ace",
+    "python": "3.12.3",
+    "tilelang_version": "0.1.16+gita478ffdc",
+    "torch_version": "2.14.1+cu130"
+  },
+  "kernel": "flash_bwd_kernel",
+  "operator": "gqa_bwd_ncu",
+  "phases": {
+    "pipeline": {
+      "failed": 0,
+      "latency_reduction_pct": 0.0,
+      "rounds": 0,
+      "speedup": 1.0,
+      "trials": []
+    },
+    "ptxas": {
+      "failed": 0,
+      "latency_reduction_pct": 0.0,
+      "rounds": 0,
+      "speedup": 1.0,
+      "trials": []
+    },
+    "schedule": {
+      "failed": 0,
+      "latency_reduction_pct": 0.0,
+      "rounds": 0,
+      "speedup": 1.0,
+      "trials": []
+    }
+  },
+  "result_path": "examples/autodial/results/gqa_bwd_ncu.json",
+  "schema_version": 2,
+  "settings": {
+    "budget": 32,
+    "buffer_names": [
+      "Q",
+      "dO",
+      "K",
+      "V",
+      "lse",
+      "Delta",
+      "dQ",
+      "dK",
+      "dV"
+    ],
+    "pipeline_length": 17,
+    "repeats": 3,
+    "seed": 0,
+    "timeout": 300.0
+  },
+  "status": "active",
+  "used": 0,
+  "wrapper": "examples/autodial/auto_gqa_bwd_ncu.py"
+}

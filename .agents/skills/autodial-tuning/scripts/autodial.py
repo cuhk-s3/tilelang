@@ -50,6 +50,7 @@ SCHEDULE_NAMES = (
     "enable_async_copy",
 )
 STAGES = ("ptxas", "schedule", "pipeline")
+PIPELINE_ROUNDS = 10
 KNOWN_SOURCES = {
     "flash_attention": "examples/flash_attention/example_gqa_bwd.py",
     "gemm": "examples/gemm/example_gemm.py",
@@ -369,54 +370,79 @@ def _history(record):
     return [record["baseline"], *sorted(trials, key=lambda trial: trial["experiment"])]
 
 
+def _count_attempts(record):
+    """Exclude default Pipeline controls even when resuming a record that counted them."""
+    pipeline = record["phases"]["pipeline"]
+    pipeline["rounds"] = pipeline["failed"] = 0
+    for trial in pipeline["trials"]:
+        if "default_pipeline" in trial:
+            trial["round"] = None
+            continue
+        pipeline["rounds"] += 1
+        pipeline["failed"] += int(trial["status"] != "ok")
+        trial["round"] = pipeline["rounds"]
+    record["used"] = sum(phase["rounds"] for phase in record["phases"].values())
+
+
+def _pipeline_remaining(record):
+    return PIPELINE_ROUNDS - record["phases"]["pipeline"]["rounds"]
+
+
 def _observe(optimizer, point, measurement, best_ms):
     cost = measurement["mean_ms"] if measurement["status"] == "ok" else best_ms * 1000.0 + 1.0
     optimizer.observe(point, cost)
 
 
-def _pipeline_candidate(record, history, seed, args):
-    """Rebuild the GP for the current non-Pipeline dials using rendered, measured configurations."""
+def _begin_pipeline(record, wrapper, path, reason):
+    """Checkpoint the first-stage winner before measuring its default Pipeline."""
+    from tilelang.cuda.pipeline import get_default_pipeline
+
+    phase = record["phases"]["pipeline"]
+    if phase["trials"]:
+        raise ValueError("Pipeline already started; PTXAS and Schedule are locked")
+    if "frozen_best" not in phase:
+        phase["frozen_best"] = record["best"]
+        phase["freeze_reason"] = reason
+        _save_record(path, record)
+    fixed = phase["frozen_best"]["config"]
+    _write_back_config(wrapper, fixed)
+    return fixed, {"default_pipeline": get_default_pipeline()}
+
+
+def _pipeline_candidate(record, seed, args):
+    """Rebuild the GP from the matched control and edits at the frozen first-stage winner."""
     from pipeline import PipelineOptimizer
 
     if args.space is not None:
         raise ValueError("Use --focus rather than --space for Pipeline")
-    fixed = record["best"]["config"].copy()
-    fixed.pop("pipeline", None)
-    optimizer = PipelineOptimizer(seed=seed, schedule=fixed["schedule"], focus=tuple(args.focus))
-    default = next((item for item in history if item["config"] == fixed), None)
-    if default is None:
-        return fixed, {"edits": {}, "default_pipeline": optimizer.defaults}
-    if default["status"] != "ok":
-        raise ValueError("The default Pipeline failed for these dials; change dials before retrying")
-    optimizer.observe(optimizer.default_point, default["mean_ms"])
     phase = record["phases"]["pipeline"]
+    frozen = phase["frozen_best"]
+    fixed = frozen["config"]
+    control = phase["trials"][0]
+    if control["status"] == "ok":
+        default_ms, default_experiment = control["mean_ms"], control["experiment"]
+    else:
+        default_ms, default_experiment = frozen["latency_ms"], frozen["experiment"]
+    optimizer = PipelineOptimizer(seed=seed, schedule=fixed["schedule"], focus=tuple(args.focus))
+    optimizer.observe(optimizer.default_point, default_ms)
     phase["defaults"] = optimizer.defaults
-    points = {}
-    for item in history:
-        config = item["config"]
-        if "pipeline" not in config:
-            continue
-        key = json.dumps(config["pipeline"], sort_keys=True)
-        if "pipeline_point" in item:
-            points[key] = {**optimizer.default_point, **item["pipeline_point"]}
-        if all(config[group] == values for group, values in fixed.items()):
-            _observe(optimizer, points[key], item, record["best"]["latency_ms"])
+    for item in phase["trials"][1:]:
+        _observe(optimizer, {**optimizer.default_point, **item["pipeline_point"]}, item, record["best"]["latency_ms"])
     point = optimizer.suggest(exploration=args.explore)
     return {**fixed, "pipeline": optimizer.overrides(point)}, {
         "edits": optimizer.changes(point),
         "pipeline_point": {name: value for name, value in point.items() if value != optimizer.default_point[name]},
-        "default_experiment": default["experiment"],
-        "default_ms": default["mean_ms"],
+        "default_experiment": default_experiment,
+        "default_ms": default_ms,
     }
 
 
-def _candidate(record, args):
-    history = _history(record)
+def _candidate(record, args, history):
     settings = record["settings"]
     seed = settings["seed"] + len(history)
     stage = args.stage
     if stage == "pipeline":
-        return _pipeline_candidate(record, history, seed, args)
+        return _pipeline_candidate(record, seed, args)
     if args.focus:
         raise ValueError("--focus is only available for Pipeline")
     dimensions = _search_space(stage, settings, args.space)
@@ -442,17 +468,39 @@ def _measure(wrapper, root, settings, config):
     return {"config": config, **result.as_dict()}
 
 
-def _step(record, args, wrapper, root):
-    if not 0 <= args.explore <= 1:
-        raise ValueError("--explore must be between 0 and 1")
-    candidate, details = _candidate(record, args)
+def _step(record, args, wrapper, root, path):
+    pipeline = record["phases"]["pipeline"]
+    remaining = _pipeline_remaining(record)
+    available = record["settings"]["budget"] - record["used"]
+    if remaining < 0 or available < remaining:
+        raise ValueError("Incompatible Pipeline budget; back up the result before using start --restart")
+    if args.stage == "pipeline" and not remaining:
+        raise ValueError(f"Pipeline already completed all {PIPELINE_ROUNDS} search rounds")
+    if not available:
+        raise ValueError("Candidate budget exhausted; use finish")
+    if args.stage != "pipeline":
+        if "frozen_best" in pipeline:
+            raise ValueError("PTXAS and Schedule are locked; only step pipeline is allowed")
+        if available == remaining:
+            raise ValueError(f"The last {remaining} attempts are reserved for Pipeline; use begin-pipeline")
+    history = _history(record)
+    if args.action == "begin-pipeline":
+        candidate, details = _begin_pipeline(record, wrapper, path, args.reason)
+        decision = {"reason": args.reason}
+    else:
+        if args.stage == "pipeline" and not pipeline["trials"]:
+            raise ValueError("Use begin-pipeline to lock PTXAS and Schedule and measure the default Pipeline first")
+        if not 0 <= args.explore <= 1:
+            raise ValueError("--explore must be between 0 and 1")
+        candidate, details = _candidate(record, args, history)
+        decision = {key: getattr(args, key) for key in ("reason", "space", "focus", "explore")}
     phase = record["phases"][args.stage]
     previous = record["best"]["latency_ms"]
     trial = {
-        "experiment": record["used"] + 1,
-        "round": phase["rounds"] + 1,
+        "experiment": len(history),
+        "round": None if "default_pipeline" in details else phase["rounds"] + 1,
         "stage": args.stage,
-        "decision": {key: getattr(args, key) for key in ("reason", "space", "focus", "explore")},
+        "decision": decision,
         "best_before_ms": previous,
         **details,
         **_measure(wrapper, root, record["settings"], candidate),
@@ -471,17 +519,32 @@ def _step(record, args, wrapper, root):
     trial["historical_best_ms"] = record["best"]["latency_ms"]
     trial["speedup"] = record["best"]["speedup"]
     phase["trials"].append(trial)
-    phase["rounds"] += 1
-    phase["failed"] += int(not valid)
+    if trial["round"] is not None:
+        phase["rounds"] += 1
+        phase["failed"] += int(not valid)
+        record["used"] += 1
     phase["speedup"] *= previous / trial["historical_best_ms"]
     phase["latency_reduction_pct"] = 100 * (1 - 1 / phase["speedup"])
-    record["used"] += 1
     return trial
 
 
 def _print_summary(record):
     last = _history(record)[-1]
     print(f"{record['status']}: {record['used']}/{record['settings']['budget']} candidates; {record['result_path']}")
+    if record["status"] == "active":
+        pipeline = record["phases"]["pipeline"]
+        remaining = _pipeline_remaining(record)
+        if "frozen_best" in pipeline:
+            print(f"Stage 2: PTXAS and Schedule locked at #{pipeline['frozen_best']['experiment']}")
+            if not pipeline["trials"]:
+                print("Resume with begin-pipeline to measure the default Pipeline")
+        elif pipeline["trials"]:
+            print("Legacy Pipeline history without a frozen first-stage winner; cannot resume")
+        else:
+            print("Stage 1: tune PTXAS and Schedule, then use begin-pipeline")
+        print(f"Pipeline: {pipeline['rounds']}/{PIPELINE_ROUNDS} search rounds; {remaining} attempts reserved")
+    if "default_pipeline" in last:
+        print("Default Pipeline control: no search round or candidate budget used")
     print(f"Last: {last['stage']} #{last['experiment']} {last['status']} {last['runs_ms']} ms; mean: {last['mean_ms']} ms")
     print(f"JIT kernels: {last['kernels']}; NCU target: {record['kernel']}")
     if last["error"]:
@@ -511,12 +574,17 @@ def _arguments(argv):
     parser = argparse.ArgumentParser(description="Run one agent-directed AutoDial action and save its result.")
     actions = parser.add_subparsers(dest="action")
     start = actions.add_parser("start", help="measure and profile all-default dials")
-    start.add_argument("--budget", type=int, default=100, help="total candidate ceiling, including failed attempts")
+    start.add_argument(
+        "--budget", type=int, default=100, help=f"candidate ceiling including failures; {PIPELINE_ROUNDS} reserved for Pipeline"
+    )
     start.add_argument("--repeats", type=int, default=3)
     start.add_argument("--timeout", type=float, default=300.0)
     start.add_argument("--seed", type=int, default=0)
     start.add_argument("--kernel", help="exact CUDA device function name")
     start.add_argument("--restart", action="store_true", help="replace an existing result file")
+    begin = actions.add_parser("begin-pipeline", help="lock the PTXAS/Schedule winner and measure the default Pipeline")
+    begin.set_defaults(stage="pipeline")
+    begin.add_argument("--reason", required=True, help="why the first-stage search is complete")
     step = actions.add_parser("step", help="propose, validate, measure and profile one candidate")
     step.add_argument("stage", choices=STAGES)
     step.add_argument("--space", type=json.loads, help="JSON dial-to-values map; unlisted dials stay fixed")
@@ -526,7 +594,7 @@ def _arguments(argv):
     step.add_argument("--reason", required=True)
     actions.add_parser("profile", help="profile the current measurement if it passed").add_argument("--kernel")
     actions.add_parser("status", help="show latest measurement and cumulative gains")
-    actions.add_parser("finish", help="write back the best validated dials").add_argument("--reason", required=True)
+    actions.add_parser("finish", help="recover write-back after all Pipeline rounds").add_argument("--reason", required=True)
     return parser.parse_args(argv)
 
 
@@ -540,8 +608,10 @@ def tune(operator, wrapper, *, root, pipeline_length, buffer_names, argv=None):
     if args.action == "start":
         if path.exists() and not args.restart:
             raise FileExistsError(f"{path} exists; resume with status or explicitly start --restart")
-        if args.budget < 1 or args.repeats < 1 or not math.isfinite(args.timeout) or args.timeout <= 0 or args.seed < 0:
-            raise ValueError("Budget, repeats and timeout must be positive; seed must be nonnegative")
+        if args.budget < PIPELINE_ROUNDS:
+            raise ValueError(f"--budget must be at least {PIPELINE_ROUNDS} for the required Pipeline search rounds")
+        if args.repeats < 1 or not math.isfinite(args.timeout) or args.timeout <= 0 or args.seed < 0:
+            raise ValueError("Repeats and timeout must be positive; seed must be nonnegative")
         settings = {key: getattr(args, key) for key in ("budget", "repeats", "timeout", "seed")}
         settings.update(pipeline_length=pipeline_length, buffer_names=list(buffer_names))
         record = {
@@ -567,6 +637,7 @@ def tune(operator, wrapper, *, root, pipeline_length, buffer_names, argv=None):
         record = json.loads(path.read_text())
         if record.get("schema_version") != 2 or record["wrapper"] != str(wrapper.relative_to(root)):
             raise ValueError("Incompatible AutoDial result; back it up before using start --restart")
+        _count_attempts(record)
         if args.action == "status":
             _print_summary(record)
             return record
@@ -577,12 +648,13 @@ def tune(operator, wrapper, *, root, pipeline_length, buffer_names, argv=None):
             raise ValueError("Wrapper search dimensions changed; do not mix tuning sessions")
         if record["status"] != "active" and not (args.action == "profile" and record["status"] == "finished"):
             raise ValueError(f"Session is {record['status']}; no further trials allowed")
+        pipeline = record["phases"]["pipeline"]
+        if pipeline["trials"] and "frozen_best" not in pipeline:
+            raise ValueError("Legacy Pipeline history has no frozen first-stage winner; back up the result before using start --restart")
         if args.action != "finish" and hardware_info() != record["hardware"]:
             raise ValueError("Hardware or runtime changed; do not combine measurements from different environments")
-        if args.action == "step":
-            if record["used"] >= settings["budget"]:
-                raise ValueError("Candidate budget exhausted; use finish")
-            _step(record, args, wrapper, root)
+        if args.action in ("step", "begin-pipeline"):
+            _step(record, args, wrapper, root, path)
 
     if args.action != "finish":
         last = _history(record)[-1]
@@ -597,8 +669,11 @@ def tune(operator, wrapper, *, root, pipeline_length, buffer_names, argv=None):
                 last["ncu"] = {"status": "failed", "error": str(exc)}
             if last["ncu"].get("launch"):
                 record["kernel"] = last["ncu"]["launch"]["Kernel Name"]
-    if args.action == "finish" or (record["used"] >= settings["budget"] and record["status"] == "active"):
-        record["stop_reason"] = args.reason if args.action == "finish" else "Candidate budget reached"
+    if args.action == "finish" or (_pipeline_remaining(record) == 0 and record["status"] == "active"):
+        if _pipeline_remaining(record) != 0:
+            completed = record["phases"]["pipeline"]["rounds"]
+            raise ValueError(f"Cannot finish: Pipeline requires exactly {PIPELINE_ROUNDS} search rounds, completed {completed}")
+        record["stop_reason"] = args.reason if args.action == "finish" else f"Completed all {PIPELINE_ROUNDS} Pipeline search rounds"
         _write_back_config(wrapper, record["best"]["config"])
         record["status"] = "finished"
     _save_record(path, record)

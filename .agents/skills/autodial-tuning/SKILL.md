@@ -5,7 +5,7 @@ description: Tune an existing TileLang CUDA operator using NVIDIA Nsight Compute
 
 # AutoDial tuning
 
-**You control the search.** Python measures a baseline or one candidate, saves the evidence and returns. After each action, inspect the result and decide the next action yourself. Do not preplan a phase order, automate a sequence of `step` commands, fill a quota, or ask the user to choose each trial. Only run a tuning experiment when requested, not when developing this Skill.
+**Use two stages, in order.** First tune PTXAS and Schedule against the default compiler Pipeline. Save and lock their joint winner with `begin-pipeline`. Then tune only Pipeline for **exactly 10 Bayesian search rounds**, even if early trials show no gain. Inspect the evidence after each measurement; do not script a batch of `step` commands or ask the user to choose each trial. Only run a tuning experiment when requested, not when developing this Skill.
 
 ## Start from the original benchmark
 
@@ -20,7 +20,9 @@ wrapper=examples/autodial/auto_gemm_ncu.py
 python "$wrapper" start --budget 80
 ```
 
-`start` checks the environment, benchmarks all 21 Schedule and 5 PTXAS dials at `None` with the default compiler pipeline, then profiles the successful baseline. It does **not** propose a candidate. The default is three independent runs averaged, a 300-second timeout per run or NCU invocation, and a safety ceiling of 100 candidate attempts across **all** groups. Configure with `--repeats`, `--timeout`, `--budget`, `--seed`. Respect the user's budget. Baseline and NCU replays do not count; failed trials do. A failed baseline stops the session. `status` reads the existing record without measuring. Do not use `start --restart` unless replacing that record is intended. Never mix results across changed sources, shapes, hardware or builds.
+`start` checks the environment, benchmarks all 21 Schedule and 5 PTXAS dials at `None` with the default compiler pipeline, then profiles the successful baseline. It does **not** propose a candidate. The default is three independent runs averaged, a 300-second timeout per run or NCU invocation, and a safety ceiling of 100 candidate attempts across **all** groups. Configure with `--repeats`, `--timeout`, `--budget`, `--seed`. A failed baseline stops the session. `status` reads the existing record without measuring. Do not use `start --restart` unless replacing that record is intended. Never mix results across changed sources, shapes, hardware or builds.
+
+`--budget` must be at least 10. If the user's ceiling is smaller, explain the conflict instead of increasing it. The script reserves one attempt per remaining Pipeline round: budget 80 allows at most 70 PTXAS and Schedule attempts combined. Failed candidate attempts count, including Pipeline failures; initial baselines, default Pipeline controls and NCU replays consume neither budget nor search rounds.
 
 ## Identify the kernel and read the evidence
 
@@ -30,9 +32,9 @@ python "$wrapper" start --budget 80
 - Read `examples/autodial/results/<operator>.json`. `baseline.ncu` and successful `phases.<group>.trials[].ncu` include `launch`, `sections`, `rules`, `missing` or an error. Metrics preserve `name`, `unit`, `value` and optional `body`; inspect body rows for warp stalls and compute pipes, not just the console headers. Compare the same kernel and units against the baseline and best experiment. Never interpret missing counters as zero.
 - If results are missing, check `ncu --version`, `ncu --list-sections`, counter access, target selection and whether the operator uses TileLang `do_bench`. `profile` retries the latest **successful current** measurement without a new trial. Do not profile failed trials. If profiling is unavailable, state the limitation, do not invent a bottleneck, and only use benchmark-only exploration if consistent with the user's request.
 
-## Decide one next experiment
+## Stage 1: tune PTXAS and Schedule
 
-Compare `runs_ms`, `mean_ms`, best-so-far changes, failures and NCU deltas across recent experiments. Form one testable explanation. Select a group, bounded values or pass focus, and record the evidence and expected effect in `--reason`. The following are hypotheses, not automatic rules:
+Choose PTXAS and Schedule directions and round counts from NCU evidence. Interleave or revisit these two groups, narrow near a promising region, broaden on stagnation and skip irrelevant groups. Compare `runs_ms`, `mean_ms`, best-so-far changes, failures and NCU deltas. Record one hypothesis and its expected effect in `--reason`. Reserve any pass edits suggested by the evidence for stage 2.
 
 | NCU evidence to cross-check | Possible next experiment |
 |---|---|
@@ -47,26 +49,36 @@ Choose **one** action, then reassess. Example alternatives, not a sequence:
 python "$wrapper" step ptxas --space '{"maxrregcount":[80,88,96,104]}' --reason 'Register-limited blocks; test a lower cap while checking spills'
 python "$wrapper" step schedule --space '{"pipeline_stage":[[0,0,1],[0,0,2],[0,0,3]],"coalesced_width":[4,8]}' --reason 'Long scoreboard stalls; overlap global loads'
 python "$wrapper" step schedule --space '{"auto_max_step":[16,32,64],"unroll_local_access":[false,true]}' --reason 'Few eligible warps; test instruction-level parallelism'
-python "$wrapper" step pipeline --focus VectorizeLoop --focus UnrollLoop --reason 'Low issue rate after coalescing; probe loop lowering'
 ```
 
 - `--space` maps dial names to lists of choices; a singleton pins a value. Unlisted dials stay at the cumulative winner, including `None`. Omit `--space` for the group's full generated space. See `_dimensions` and `_search_space` in [autodial.py](scripts/autodial.py) for supported values. Use nested lists for `pipeline_stage` and `pipeline_order` (one element per loop statement; order is a zero-based permutation), and objects for `per_buffer_cache_policy`.
 - [bayes.py](scripts/bayes.py) rebuilds the Gaussian process from matching measured configurations, penalizes failures and avoids duplicates. `--explore` (default `0.15`) gives a chance of a random unseen proposal within the bounds or outside the preferred Pipeline passes. Broaden or change a narrow/exhausted space deliberately. Do not repeat failed configurations blindly.
 - Each `step` validates, compiles/runs the original checks, measures and automatically profiles one successful candidate. `--no-profile` defers NCU; use `profile` before another step if needed. NCU errors do not replace timings or undo valid results. Inspect the recorded failure before continuing after a compiler, correctness, timeout or marker error.
 
-## Pipeline specifics
+End stage 1 when gains fall within noise, failures dominate, further work is unjustified or only the 10 reserved attempts remain. Explain why in `--reason`:
+
+```bash
+python "$wrapper" begin-pipeline --reason 'Register caps increased spills and buffering gains are within measurement noise'
+```
+
+This **irreversible** transition saves the best validated PTXAS/Schedule pair (not necessarily the last trial) in `phases.pipeline.frozen_best` and the wrapper before measuring and profiling a fresh default Pipeline control. `step pipeline` is rejected before this transition; PTXAS and Schedule steps are rejected afterward, even on resume. Use `status` to check the stage. If interrupted after locking but before recording the control, resume with `begin-pipeline`. Old sessions with Pipeline trials but no locked winner cannot resume; preserve the record and start a new experiment.
+
+## Stage 2: exactly 10 Pipeline search rounds
+
+Inspect the control first. It has `round: null` and consumes no candidate budget. If it fails, inspect the error; the optimizer uses the validated stage 1 timing for the **same** frozen dials, never a different pair. Each subsequent `step pipeline` proposes one pass configuration. Track `phases.pipeline.rounds`, not the trial count or experiment ID.
+
+```bash
+python "$wrapper" step pipeline --focus VectorizeLoop --focus UnrollLoop --reason 'Low issue rate after coalescing; probe loop lowering'
+```
 
 Inspect the current pass sequences with `python .agents/skills/autodial-tuning/scripts/pipeline.py` or `--stage optimization --check TirSimplify --expected 2`. Compiler passes are separate from Schedule loop annotations. Use repeated `--focus PASS` to prioritize editable occurrences; omit it to explore broadly. [pipeline.py](scripts/pipeline.py) supports legal adjacent swaps, toggles, argument changes, insertion, deletion and repetition, including combinations. Keep validation, required lowering, host/device split and synchronization boundaries intact.
 
-The search renders changed stages from compiler defaults and injects them through `dials["pipeline"]`. It reuses the measured default Pipeline for **identical** non-Pipeline dials. If another group improved with a custom pipeline and no such control exists, the next Pipeline trial measures that default first. Compare `edits`, `default_experiment` and `speedup_vs_default`. A joint win does not establish that any individual edit is faster.
+For each `step pipeline`, use the last NCU report and timing to explain `--reason` and reconsider `--focus`. If gains stall, change focus or broaden the search rather than stopping. Keep room for exploration: focus is a preference, not a whitelist, and `--explore` defaults to `0.15`. Check failures before choosing another edit. If profiling was deferred, use `profile` before the next decision when available.
+
+The search renders changed stages from compiler defaults and injects them through `dials["pipeline"]`. Compare `edits`, `default_experiment` and `speedup_vs_default`. A joint win does not establish that any individual edit is faster.
 
 ## Stop and report
 
-Continue while gains exceed run-to-run variation or a concrete unresolved bottleneck justifies another probe. Narrow near a promising region, broaden on stagnation, skip irrelevant groups, and revisit earlier ones when a change moves the bottleneck. Switch or stop when comparable candidates plateau, failures dominate, or no likely gain justifies further cost. No group has a required minimum, maximum or order.
+Round 10 automatically writes the best validated combination to the wrapper and closes the session, even with unused budget. If no edit wins, keep the default Pipeline with the frozen pair. Check `python "$wrapper" status`. Use `finish --reason ...` only to recover an interrupted final write-back at 10/10, never to stop early.
 
-```bash
-python "$wrapper" status
-python "$wrapper" finish --reason 'Gains are within measurement variation and the remaining stalls did not respond to the tested changes'
-```
-
-`finish` or the total ceiling writes only the historical best validated configuration to the wrapper's saved block. Report the stop reason, baseline and best means, total speedup, best configuration, wrapper and JSON paths. Include **all three groups**, even skipped ones: actual attempts, failures, incremental speedup and latency reduction. A group's factor multiplies `best_before_ms / historical_best_ms` over its visits, so interleaved gains are credited once; no gain is 1× / 0%. Explain the NCU evidence, uncertainty, regressions and any unprofiled results. Do not claim a speedup from counters alone.
+Report the stage 1 stop reason and frozen winner, baseline and best means, total speedup, best configuration, wrapper and JSON paths. Include **all three groups**: actual attempts, failures, incremental speedup and latency reduction. Report Pipeline search progress separately from the default control. A group's factor multiplies `best_before_ms / historical_best_ms` over its visits, so interleaved gains are credited once; no gain is 1× / 0%. Explain the NCU evidence, uncertainty, regressions and any unprofiled results. Do not claim a speedup from counters alone.

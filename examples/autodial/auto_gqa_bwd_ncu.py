@@ -1,4 +1,4 @@
-"""AutoDial wrapper for examples/gemm/example_gemm.py."""
+"""AutoDial wrapper for examples/flash_attention/example_gqa_bwd.py."""
 
 import importlib.util
 import os
@@ -8,11 +8,11 @@ from pathlib import Path
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 SCRIPTS_DIR = REPO_ROOT / ".agents/skills/autodial-tuning/scripts"
-SOURCE_FILE = (REPO_ROOT / 'examples/gemm/example_gemm.py').resolve()
-OPERATOR = 'gemm_gb10'
-ENTRYPOINT = 'main'
-PIPELINE_LENGTH = 3
-BUFFER_NAMES = ('A', 'B', 'C')
+SOURCE_FILE = (REPO_ROOT / 'examples/flash_attention/example_gqa_bwd.py').resolve()
+OPERATOR = 'gqa_bwd_ncu'
+ENTRYPOINT = 'run_benchmark'
+PIPELINE_LENGTH = 17
+BUFFER_NAMES = ('Q', 'dO', 'K', 'V', 'lse', 'Delta', 'dQ', 'dK', 'dV')
 
 
 sys.path.insert(0, str(REPO_ROOT))
@@ -26,32 +26,32 @@ os.environ["PYTHONPATH"] = os.pathsep.join(_pythonpath)
 
 def saved_config():
     # AUTODIAL_CONFIG_START
-    config = {'ptxas': {'force-load-cache': 'cg',
+    config = {'ptxas': {'register-usage-level': None,
+               'force-load-cache': None,
                'force-store-cache': None,
-               'maxrregcount': 192,
                'opt-level': None,
-               'register-usage-level': None},
-     'schedule': {'auto_max_extent': None,
-                  'auto_max_step': None,
-                  'buffer_reuse': None,
-                  'buffer_versions': None,
-                  'coalesced_width': None,
-                  'enable_async_copy': None,
-                  'epilogue_fusion': None,
+               'maxrregcount': None},
+     'schedule': {'coalesced_width': None,
+                  'prefer_instruction': None,
                   'gemm_warp_policy': None,
-                  'hoist_invariant_load': None,
-                  'layout_cost_model': None,
-                  'loop_fusion': None,
-                  'loop_interchange': None,
-                  'per_buffer_cache_policy': None,
+                  'pipeline_stage': None,
                   'pipeline_order': None,
-                  'pipeline_stage': [0, 0, 1],
-                  'prefer_instruction': 'sync',
-                  'reduction_fusion': None,
-                  'reuse_predicate': None,
-                  'synchronization': None,
                   'tile_grouping': None,
-                  'unroll_local_access': None}}
+                  'synchronization': None,
+                  'buffer_reuse': None,
+                  'loop_interchange': None,
+                  'hoist_invariant_load': None,
+                  'reuse_predicate': None,
+                  'epilogue_fusion': None,
+                  'loop_fusion': None,
+                  'reduction_fusion': None,
+                  'buffer_versions': None,
+                  'per_buffer_cache_policy': None,
+                  'auto_max_step': None,
+                  'auto_max_extent': None,
+                  'unroll_local_access': None,
+                  'layout_cost_model': None,
+                  'enable_async_copy': None}}
     # AUTODIAL_CONFIG_END
     return config
 

@@ -55,7 +55,7 @@ def test_pipeline_trials_are_isolated_and_use_frozen_dials(monkeypatch, tmp_path
 
     def evaluate(wrapper, config, *, repo_root, repeats, timeout):
         measurements.append(config)
-        if len(measurements) == 3:
+        if len(measurements) == 4:
             return autodial.Evaluation("failed", [], None, "invalid combination")
         latency = 10.0 if len(measurements) == 1 else 8.0 if "pipeline" not in config else candidate_ms
         return autodial.Evaluation("ok", [latency] * repeats, latency)
@@ -67,27 +67,40 @@ def test_pipeline_trials_are_isolated_and_use_frozen_dials(monkeypatch, tmp_path
     def run(*args):
         return autodial.tune("gemm", wrapper, root=tmp_path, pipeline_length=3, buffer_names=("A", "B", "C"), argv=list(args))
 
-    run("start", "--budget", "21")
+    with pytest.raises(ValueError, match="at least 10"):
+        run("start", "--budget", "9")
+    assert not measurements
+    run("start", "--budget", "11")
     run("step", "ptxas", "--reason", "try compiler flags")
-    for index in range(20):
+    with pytest.raises(ValueError, match="reserved for Pipeline"):
+        run("step", "schedule", "--reason", "try buffering")
+    with pytest.raises(ValueError, match="Cannot finish"):
+        run("finish", "--reason", "skip Pipeline")
+    run("begin-pipeline", "--reason", "only reserved attempts remain")
+    for index in range(10):
         focus = ["--focus", "VectorizeLoop"] if index == 0 else []
         record = run("step", "pipeline", "--reason", "check pass combinations", "--explore", "0", *focus)
     phase = record["phases"]["pipeline"]
-    assert len(measurements) == 22
+    assert record["status"] == "finished" and record["used"] == 11
+    assert phase["rounds"] == 10 and phase["failed"] == 1
+    assert len(measurements) == 13
+    assert runpy.run_path(str(wrapper))["saved_config"]() == record["best"]["config"]
     assert "pipeline" not in measurements[1]
     assert phase["defaults"] == get_default_pipeline()
-    assert phase["trials"][0]["status"] == "failed"
-    assert any("VectorizeLoop" in key for key in phase["trials"][0]["edits"])
+    control, *trials = phase["trials"]
+    assert control["round"] is None and control["config"] == measurements[1]
+    assert trials[0]["status"] == "failed"
+    assert any("VectorizeLoop" in key for key in trials[0]["edits"])
     best_ms = min(8.0, candidate_ms)
-    assert phase["trials"][1]["default_experiment"] == 1
-    assert phase["trials"][1]["speedup_vs_default"] == 8.0 / candidate_ms
+    assert trials[1]["default_experiment"] == 2
+    assert trials[1]["speedup_vs_default"] == 8.0 / candidate_ms
     assert phase["speedup"] == 8.0 / best_ms
     assert record["best"]["speedup"] == 10.0 / best_ms
-    assert record["best"]["config"] == (measurements[3] if candidate_ms < 8.0 else measurements[1])
-    assert len({json.dumps(config["pipeline"], sort_keys=True) for config in measurements[2:]}) == 20
-    for config in measurements[2:]:
+    assert record["best"]["config"] == (measurements[4] if candidate_ms < 8.0 else measurements[1])
+    assert len({json.dumps(config["pipeline"], sort_keys=True) for config in measurements[3:]}) == 10
+    for config in measurements[3:]:
         assert {key: value for key, value in config.items() if key != "pipeline"} == measurements[1]
-    edits = [item for trial in phase["trials"] for item in trial["edits"].items()]
+    edits = [item for trial in trials for item in trial["edits"].items()]
     assert {key.rsplit(".", 1)[1] for key, _ in edits} == {"position", "insert", "toggle", "parameter", "copies"}
     assert {value for key, value in edits if key.endswith(".copies")} == {0, 2}
 
@@ -119,7 +132,7 @@ def test_agent_revisits_dials_profiles_only_valid_trials_and_respects_budget(mon
     monkeypatch.setattr(autodial, "evaluate", evaluate)
     monkeypatch.setattr(autodial, "profile", profile)
     monkeypatch.setattr(autodial, "hardware_info", lambda: {})
-    baseline = run("start", "--budget", "4")
+    baseline = run("start", "--budget", "14")
     assert baseline["used"] == 0 and profiles == [0]
     assert set(baseline["baseline"]["config"]) == {"ptxas", "schedule"}
     assert baseline["baseline"]["runs_ms"] == [10.0] * 3
@@ -148,8 +161,8 @@ def test_agent_revisits_dials_profiles_only_valid_trials_and_respects_budget(mon
     run("profile")
     record = step("schedule", {"buffer_versions": [3, 4]})
     assert profiles == [0, 1, 3, 4]
-    assert record["status"] == "finished"
-    with pytest.raises(ValueError, match="finished"):
+    assert record["status"] == "active"
+    with pytest.raises(ValueError, match="reserved for Pipeline"):
         step("schedule", {"buffer_versions": [2]})
     assert record["best"]["speedup"] == 2.0
     phases = record["phases"]
@@ -158,11 +171,11 @@ def test_agent_revisits_dials_profiles_only_valid_trials_and_respects_budget(mon
     assert phases["ptxas"]["failed"] == 1
     assert set(phases) == {"schedule", "ptxas", "pipeline"}
     assert phases["pipeline"]["rounds"] == 0
-    saved = runpy.run_path(str(wrapper))["saved_config"]()
-    assert saved == record["best"]["config"]
-    assert choices.items() <= saved["schedule"].items()
-    assert saved["schedule"]["buffer_versions"] == 4 and saved["ptxas"]["maxrregcount"] == 80
-    assert saved["schedule"]["pipeline_stage"] is None
+    best = record["best"]["config"]
+    assert choices.items() <= best["schedule"].items()
+    assert best["schedule"]["buffer_versions"] == 4 and best["ptxas"]["maxrregcount"] == 80
+    assert best["schedule"]["pipeline_stage"] is None
+    assert runpy.run_path(str(wrapper))["saved_config"]() == baseline["baseline"]["config"]
 
 
 def test_ncu_details_match_one_exact_launch_and_keep_body_metrics(monkeypatch):
@@ -221,12 +234,12 @@ def test_ncu_requires_unambiguous_symbol_and_replays_the_validated_config(monkey
     popen.assert_called_once()
 
 
-def test_pipeline_revisit_after_dial_change_and_early_finish(monkeypatch, tmp_path):
+def test_pipeline_locks_joint_winner_and_finishes_after_ten_rounds_with_budget_left(monkeypatch, tmp_path):
     monkeypatch.syspath_prepend(str(SCRIPTS))
     import autodial
 
     wrapper = autodial.create_wrapper("gemm", ROOT / "examples/gemm/example_gemm.py", root=tmp_path)
-    latencies = iter([10.0, 9.0, 8.0, 9.5, 8.1])
+    latencies = iter([10.0, 9.0, 8.0, 9.5, 8.2, 7.9] + [8.1] * 9)
 
     def evaluate(wrapper, config, *, repo_root, repeats, timeout):
         latency = next(latencies)
@@ -237,15 +250,108 @@ def test_pipeline_revisit_after_dial_change_and_early_finish(monkeypatch, tmp_pa
 
     monkeypatch.setattr(autodial, "evaluate", evaluate)
     monkeypatch.setattr(autodial, "hardware_info", lambda: {})
-    run("start")
-    first = run("step", "pipeline", "--reason", "low IPC")
-    winner = run("step", "ptxas", "--space", '{"maxrregcount":[80]}', "--reason", "limit registers")["best"]
-    assert first["best"]["config"]["pipeline"] == winner["config"]["pipeline"]
-    run("step", "pipeline", "--reason", "compare default passes at the new register limit")
-    run("step", "pipeline", "--reason", "retry loop lowering")
-    final = run("finish", "--reason", "plateau")
-    trials = final["phases"]["pipeline"]["trials"]
-    assert "pipeline" not in trials[1]["config"] and trials[1]["config"]["ptxas"]["maxrregcount"] == 80
-    assert trials[2]["default_ms"] == 9.5 and trials[2]["config"] != winner["config"]
-    assert final["stop_reason"] == "plateau" and final["used"] == 4
+    monkeypatch.setattr(autodial, "profile", lambda *args, **kwargs: {"status": "ok"})
+    run("start", "--budget", "20")
+    with pytest.raises(ValueError, match="begin-pipeline"):
+        run("step", "pipeline", "--reason", "skip the first stage")
+    run("step", "ptxas", "--space", '{"maxrregcount":[80]}', "--reason", "limit registers")
+    winner = run("step", "schedule", "--space", '{"buffer_versions":[3]}', "--reason", "overlap loads")["best"]
+    run("step", "schedule", "--space", '{"buffer_versions":[4]}', "--reason", "more buffering")
+    control = run("begin-pipeline", "--reason", "extra buffering regressed")
+    phase = control["phases"]["pipeline"]
+    assert control["used"] == 3 and phase["rounds"] == 0
+    assert phase["frozen_best"] == winner and phase["freeze_reason"] == "extra buffering regressed"
+    assert phase["trials"][0]["round"] is None and phase["trials"][0]["config"] == winner["config"]
     assert runpy.run_path(str(wrapper))["saved_config"]() == winner["config"]
+    assert run("profile")["used"] == 3
+    with pytest.raises(ValueError, match="already started"):
+        run("begin-pipeline", "--reason", "reset the control")
+    first = run("step", "pipeline", "--reason", "low IPC")
+    assert "pipeline" in first["best"]["config"]
+    for stage in ("ptxas", "schedule"):
+        with pytest.raises(ValueError, match="locked"):
+            run("step", stage, "--reason", "revisit after a pass improvement")
+    for _ in range(8):
+        run("step", "pipeline", "--reason", "retry loop lowering")
+    with pytest.raises(ValueError, match="completed 9"):
+        run("finish", "--reason", "plateau")
+    assert run("status")["status"] == "active"
+    final = run("step", "pipeline", "--focus", "StorageRewrite", "--reason", "review memory stalls")
+    assert final["status"] == "finished" and final["used"] == 13
+    assert final["phases"]["pipeline"]["frozen_best"] == winner
+    trials = final["phases"]["pipeline"]["trials"][1:]
+    assert [trial["round"] for trial in trials] == list(range(1, 11))
+    for trial in trials:
+        assert trial["default_ms"] == 8.2 and trial["default_experiment"] == 4
+        assert trial["config"] == {**winner["config"], "pipeline": trial["config"]["pipeline"]}
+    assert runpy.run_path(str(wrapper))["saved_config"]() == first["best"]["config"]
+    for stage in ("ptxas", "schedule", "pipeline"):
+        with pytest.raises(ValueError, match="finished"):
+            run("step", stage, "--reason", "use leftover budget")
+
+
+def test_failed_control_does_not_block_reserved_pipeline_rounds(monkeypatch, tmp_path):
+    monkeypatch.syspath_prepend(str(SCRIPTS))
+    import autodial
+
+    wrapper = autodial.create_wrapper("gemm", ROOT / "examples/gemm/example_gemm.py", root=tmp_path)
+    latencies = iter([10.0, 9.0, None] + [11.0] * 10)
+
+    def evaluate(wrapper, config, *, repo_root, repeats, timeout):
+        latency = next(latencies)
+        if latency is None:
+            return autodial.Evaluation("failed", [], None, "default failed")
+        return autodial.Evaluation("ok", [latency] * repeats, latency)
+
+    def run(*args):
+        return autodial.tune("gemm", wrapper, root=tmp_path, pipeline_length=3, buffer_names=(), argv=list(args))
+
+    monkeypatch.setattr(autodial, "evaluate", evaluate)
+    monkeypatch.setattr(autodial, "hardware_info", lambda: {})
+    monkeypatch.setattr(autodial, "profile", lambda *args, **kwargs: {"status": "ok"})
+    run("start", "--budget", "11")
+    winner = run("step", "ptxas", "--space", '{"maxrregcount":[80]}', "--reason", "limit registers")["best"]
+    control = run("begin-pipeline", "--reason", "measure matching default")
+    assert control["phases"]["pipeline"]["trials"][-1]["status"] == "failed"
+    for _ in range(10):
+        final = run("step", "pipeline", "--reason", "use validated default")
+    pipeline = final["phases"]["pipeline"]
+    assert pipeline["rounds"] == 10 and pipeline["failed"] == 0
+    assert pipeline["trials"][-1]["default_experiment"] == 1
+    assert pipeline["trials"][-1]["config"]["ptxas"]["maxrregcount"] == 80
+    assert final["status"] == "finished" and final["used"] == 11 and final["best"] == winner
+
+
+def test_pipeline_lock_survives_interrupted_control(monkeypatch, tmp_path):
+    monkeypatch.syspath_prepend(str(SCRIPTS))
+    import autodial
+
+    wrapper = autodial.create_wrapper("gemm", ROOT / "examples/gemm/example_gemm.py", root=tmp_path)
+
+    def run(*args):
+        return autodial.tune("gemm", wrapper, root=tmp_path, pipeline_length=3, buffer_names=(), argv=list(args))
+
+    evaluate = MagicMock(
+        side_effect=[
+            autodial.Evaluation("ok", [10.0], 10.0),
+            autodial.Evaluation("ok", [8.0], 8.0),
+            KeyboardInterrupt,
+            autodial.Evaluation("ok", [8.1], 8.1),
+        ]
+    )
+    monkeypatch.setattr(autodial, "evaluate", evaluate)
+    monkeypatch.setattr(autodial, "hardware_info", lambda: {})
+    monkeypatch.setattr(autodial, "profile", lambda *args, **kwargs: {"status": "ok"})
+    run("start", "--repeats", "1")
+    winner = run("step", "schedule", "--space", '{"buffer_versions":[3]}', "--reason", "overlap loads")["best"]
+    with pytest.raises(KeyboardInterrupt):
+        run("begin-pipeline", "--reason", "buffering gains saturated")
+    assert runpy.run_path(str(wrapper))["saved_config"]() == winner["config"]
+    assert run("status")["phases"]["pipeline"]["frozen_best"] == winner
+    with pytest.raises(ValueError, match="locked"):
+        run("step", "ptxas", "--reason", "change locked dials")
+    with pytest.raises(ValueError, match="begin-pipeline"):
+        run("step", "pipeline", "--reason", "skip control")
+    resumed = run("begin-pipeline", "--reason", "resume control")
+    assert resumed["used"] == 1 and resumed["phases"]["pipeline"]["rounds"] == 0
+    assert resumed["phases"]["pipeline"]["trials"][0]["config"] == winner["config"]
