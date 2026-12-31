@@ -1,0 +1,97 @@
+{
+  "baseline": {
+    "config": {
+      "ptxas": {
+        "force-load-cache": null,
+        "force-store-cache": null,
+        "maxrregcount": null,
+        "opt-level": null,
+        "register-usage-level": null
+      },
+      "schedule": {
+        "auto_max_extent": null,
+        "auto_max_step": null,
+        "buffer_reuse": null,
+        "buffer_versions": null,
+        "coalesced_width": null,
+        "enable_async_copy": null,
+        "epilogue_fusion": null,
+        "gemm_warp_policy": null,
+        "hoist_invariant_load": null,
+        "layout_cost_model": null,
+        "loop_fusion": null,
+        "loop_interchange": null,
+        "per_buffer_cache_policy": null,
+        "pipeline_order": null,
+        "pipeline_stage": null,
+        "prefer_instruction": null,
+        "reduction_fusion": null,
+        "reuse_predicate": null,
+        "synchronization": null,
+        "tile_grouping": null,
+        "unroll_local_access": null
+      }
+    },
+    "error": "run 1: exit code 1\n2026-12-31 16:41:49  [TileLang:tilelang.jit.kernel:INFO] (kernel.py:142): TileLang begins to compile kernel `main_no_split` with `out_idx=[4]`\n2026-12-31 16:41:50  [TileLang:tilelang.jit.kernel:INFO] (kernel.py:150): TileLang completes to compile kernel `main_no_split`\n\nLoading tilelang libs from dev root: /home/yijiangxian/tilelang/tilelang/build\nTraceback (most recent call last):\n  File \"/home/yijiangxian/tilelang/tilelang/.agents/skills/autodial-tuning/scripts/runner.py\", line 141, in <module>\n    _run_benchmark(sys.argv[1])\n  File \"/home/yijiangxian/tilelang/tilelang/.agents/skills/autodial-tuning/scripts/runner.py\", line 132, in _run_benchmark\n    latency = float(benchmark(dials=json.load(sys.stdin)))\n                    ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/home/yijiangxian/tilelang/tilelang/examples/autodial/auto_mla_decode_gb10.py\", line 75, in main\n    return module.run_regression_perf()\n           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/home/yijiangxian/tilelang/tilelang/examples/deepseek_mla/example_mla_decode.py\", line 274, in run_regression_perf\n    profiler.assert_allclose(ref_program, rtol=1e-4, atol=1e-4)\n  File \"/home/yijiangxian/tilelang/tilelang/tilelang/profiler/__init__.py\", line 151, in assert_allclose\n    lib_outs = self.func(*ins)\n               ^^^^^^^^^^^^^^^\n  File \"/home/yijiangxian/tilelang/tilelang/tilelang/jit/adapter/base.py\", line 144, in __call__\n    return self.func(*args, **kwds)\n           ^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/home/yijiangxian/tilelang/tilelang/tilelang/jit/adapter/tvm_ffi.py\", line 434, in func\n    result = self._call_on_device(self._get_executable(), None if has_host_mapped_params else device, *inputs, allocator_anchor)\n             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/home/yijiangxian/tilelang/tilelang/tilelang/jit/adapter/tvm_ffi.py\", line 97, in _call_on_device\n    return executable(*args)\n           ^^^^^^^^^^^^^^^^^\n  File \"/home/yijiangxian/tilelang/tilelang/3rdparty/tvm/python/tvm/runtime/executable.py\", line 46, in __call__\n    return self.jit().main(*args, **kwargs)\n           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"python/tvm_ffi/cython/function.pxi\", line 968, in tvm_ffi.core.Function.__call__\n  File \"/home/yijiangxian/tilelang/tilelang/3rdparty/tvm/src/runtime/cuda/cuda_module.cc\", line 271, in void tvm::runtime::CUDAWrappedFunc::operator()(tvm::ffi::PackedArgs, tvm::ffi::Any*, void**) const\n    TVM_FFI_THROW(InternalError)\n\ntvm.error.InternalError: Failed to set the allowed dynamic shared memory size to 110592",
+    "experiment": 0,
+    "kernels": [],
+    "mean_ms": null,
+    "runs_ms": [],
+    "stage": "baseline",
+    "status": "failed"
+  },
+  "hardware": {
+    "compute_capability": "12.1",
+    "cuda_version": "13.0",
+    "device_index": 0,
+    "gpu": "NVIDIA GB10",
+    "gpu_uuid": "951bc0e4-17da-9b9d-9cf6-1e1d920d7ace",
+    "python": "3.12.3",
+    "tilelang_version": "0.1.16+gitfdcec18c",
+    "torch_version": "2.14.1+cu130"
+  },
+  "kernel": null,
+  "operator": "mla_decode_gb10",
+  "phases": {
+    "pipeline": {
+      "failed": 0,
+      "latency_reduction_pct": 0.0,
+      "rounds": 0,
+      "speedup": 1.0,
+      "trials": []
+    },
+    "ptxas": {
+      "failed": 0,
+      "latency_reduction_pct": 0.0,
+      "rounds": 0,
+      "speedup": 1.0,
+      "trials": []
+    },
+    "schedule": {
+      "failed": 0,
+      "latency_reduction_pct": 0.0,
+      "rounds": 0,
+      "speedup": 1.0,
+      "trials": []
+    }
+  },
+  "result_path": "examples/autodial/results/mla_decode_gb10.json",
+  "schema_version": 2,
+  "settings": {
+    "budget": 30,
+    "buffer_names": [
+      "Q",
+      "Q_pe",
+      "KV",
+      "K_pe",
+      "Output"
+    ],
+    "pipeline_length": 15,
+    "repeats": 1,
+    "seed": 0,
+    "timeout": 180.0
+  },
+  "status": "baseline_failed",
+  "used": 0,
+  "wrapper": "examples/autodial/auto_mla_decode_gb10.py"
+}

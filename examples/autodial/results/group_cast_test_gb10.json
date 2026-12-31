@@ -1,0 +1,4163 @@
+{
+  "baseline": {
+    "config": {
+      "ptxas": {
+        "force-load-cache": null,
+        "force-store-cache": null,
+        "maxrregcount": null,
+        "opt-level": null,
+        "register-usage-level": null
+      },
+      "schedule": {
+        "auto_max_extent": null,
+        "auto_max_step": null,
+        "buffer_reuse": null,
+        "buffer_versions": null,
+        "coalesced_width": null,
+        "enable_async_copy": null,
+        "epilogue_fusion": null,
+        "gemm_warp_policy": null,
+        "hoist_invariant_load": null,
+        "layout_cost_model": null,
+        "loop_fusion": null,
+        "loop_interchange": null,
+        "per_buffer_cache_policy": null,
+        "pipeline_order": null,
+        "pipeline_stage": null,
+        "prefer_instruction": null,
+        "reduction_fusion": null,
+        "reuse_predicate": null,
+        "synchronization": null,
+        "tile_grouping": null,
+        "unroll_local_access": null
+      }
+    },
+    "error": null,
+    "experiment": 0,
+    "kernels": [
+      "group_per_split_token_cast_to_fp8_kernel"
+    ],
+    "mean_ms": 0.015454140491783619,
+    "ncu": {
+      "launch": {
+        "Block Size": "(128, 1, 1)",
+        "Context": "1",
+        "Device": "0",
+        "Grid Size": "(224, 8, 2)",
+        "ID": "0",
+        "Kernel Name": "group_per_split_token_cast_to_fp8_kernel",
+        "Process ID": "2082607",
+        "Stream": "7"
+      },
+      "missing": [],
+      "rules": [
+        {
+          "description": "This workload exhibits low compute throughput and memory bandwidth utilization relative to the peak performance of this device. Achieved compute throughput and/or memory bandwidth below 60.0% of peak typically indicate latency issues. Look at Scheduler Statistics and Warp State Statistics for potential reasons.",
+          "name": "SOLBottleneck",
+          "section": "SpeedOfLight"
+        },
+        {
+          "description": "All compute pipelines are under-utilized. Either this workload is very small or it doesn't issue enough warps per scheduler. Check the Launch Statistics and Scheduler Statistics sections for further details.",
+          "name": "HighPipeUtilization",
+          "section": "ComputeWorkloadAnalysis"
+        },
+        {
+          "description": "The optional metric smsp__pcsamp_sample_count could not be found. Collecting it as an additional metric could enable the rule to provide more guidance.",
+          "name": "CPIStall",
+          "section": "WarpStateStats"
+        },
+        {
+          "description": "On average, each warp of this workload spends 7.4 cycles being stalled waiting to be selected to fetch an instruction or waiting on an instruction cache miss. A high number of warps not having an instruction fetched is typical for very short kernels with less than one full wave of work in the grid. Excessively jumping across large blocks of assembly code can also lead to more warps stalled for this reason, if this causes misses in the instruction cache. See also the related Branch Resolving state. This stall type represents about 34.6% of the total average of 21.5 cycles between issuing two instructions.",
+          "name": "CPIStall",
+          "section": "WarpStateStats"
+        },
+        {
+          "description": "Check the Warp Stall Sampling (All Samples) table for the top stall locations in your source based on sampling data. The Profiling Guide (https://docs.nvidia.com/nsight-compute/ProfilingGuide/index.html#metrics-reference) provides more details on each stall reason.",
+          "name": "CPIStall",
+          "section": "WarpStateStats"
+        },
+        {
+          "description": "The difference between calculated theoretical (100.0%) and measured achieved occupancy (89.0%) can be the result of warp scheduling overheads or workload imbalances during the kernel execution. Load imbalances can occur between warps within a block as well as across blocks of the same kernel. See the CUDA Best Practices Guide (https://docs.nvidia.com/cuda/cuda-c-best-practices-guide/index.html#occupancy) for more details on optimizing occupancy.",
+          "name": "AchievedOccupancy",
+          "section": "Occupancy"
+        }
+      ],
+      "sections": {
+        "ComputeWorkloadAnalysis": [
+          {
+            "name": "Executed Ipc Active",
+            "unit": "inst/cycle",
+            "value": 1.93
+          },
+          {
+            "name": "Executed Ipc Elapsed",
+            "unit": "inst/cycle",
+            "value": 1.52
+          },
+          {
+            "name": "Issue Slots Busy",
+            "unit": "%",
+            "value": 38.05
+          },
+          {
+            "name": "Issued Ipc Active",
+            "unit": "inst/cycle",
+            "value": 1.93
+          },
+          {
+            "name": "Max. Issued Slots Busy",
+            "unit": "%",
+            "value": 40.48
+          },
+          {
+            "name": "SM Busy",
+            "unit": "%",
+            "value": 38.05
+          },
+          {
+            "body": "Pipe Utilization (% of elapsed cycles)",
+            "name": "ALU",
+            "unit": "%",
+            "value": 19.82
+          },
+          {
+            "body": "Pipe Utilization (% of elapsed cycles)",
+            "name": "FMA",
+            "unit": "%",
+            "value": 7.83
+          },
+          {
+            "body": "Pipe Utilization (% of elapsed cycles)",
+            "name": "FP64",
+            "unit": "%",
+            "value": 0.0
+          },
+          {
+            "body": "Pipe Utilization (% of elapsed cycles)",
+            "name": "Tensor (All)",
+            "unit": "%",
+            "value": 0.0
+          },
+          {
+            "body": "Pipe Utilization (% of elapsed cycles)",
+            "name": "Tensor (FP)",
+            "unit": "%",
+            "value": 0.0
+          },
+          {
+            "body": "Pipe Utilization (% of elapsed cycles)",
+            "name": "Tensor (INT)",
+            "unit": "%",
+            "value": 0.0
+          },
+          {
+            "body": "Pipe Utilization (% of elapsed cycles)",
+            "name": "TMA",
+            "unit": "%",
+            "value": 0.0
+          },
+          {
+            "body": "Pipe Utilization (% of peak instructions executed over elapsed cycles)",
+            "name": "ALU",
+            "unit": "%",
+            "value": 19.21
+          },
+          {
+            "body": "Pipe Utilization (% of peak instructions executed over elapsed cycles)",
+            "name": "LSU",
+            "unit": "%",
+            "value": 13.66
+          },
+          {
+            "body": "Pipe Utilization (% of peak instructions executed over elapsed cycles)",
+            "name": "XU",
+            "unit": "%",
+            "value": 11.15
+          },
+          {
+            "body": "Pipe Utilization (% of peak instructions executed over elapsed cycles)",
+            "name": "ADU",
+            "unit": "%",
+            "value": 10.8
+          },
+          {
+            "body": "Pipe Utilization (% of peak instructions executed over elapsed cycles)",
+            "name": "FMA",
+            "unit": "%",
+            "value": 7.14
+          },
+          {
+            "body": "Pipe Utilization (% of peak instructions executed over elapsed cycles)",
+            "name": "CBU",
+            "unit": "%",
+            "value": 3.09
+          },
+          {
+            "body": "Pipe Utilization (% of peak instructions executed over elapsed cycles)",
+            "name": "FMA (FP16)",
+            "unit": "%",
+            "value": 1.21
+          },
+          {
+            "body": "Pipe Utilization (% of peak instructions executed over elapsed cycles)",
+            "name": "Uniform",
+            "unit": "%",
+            "value": 0.19
+          },
+          {
+            "body": "Pipe Utilization (% of peak instructions executed over elapsed cycles)",
+            "name": "FP64",
+            "unit": "%",
+            "value": 0.0
+          },
+          {
+            "body": "Pipe Utilization (% of peak instructions executed over elapsed cycles)",
+            "name": "FP64 (DMMA)",
+            "unit": "%",
+            "value": 0.0
+          },
+          {
+            "body": "Pipe Utilization (% of peak instructions executed over elapsed cycles)",
+            "name": "FP64 (FP64)",
+            "unit": "%",
+            "value": 0.0
+          },
+          {
+            "body": "Pipe Utilization (% of peak instructions executed over elapsed cycles)",
+            "name": "Tensor (FP)",
+            "unit": "%",
+            "value": 0.0
+          },
+          {
+            "body": "Pipe Utilization (% of peak instructions executed over elapsed cycles)",
+            "name": "Tensor (INT)",
+            "unit": "%",
+            "value": 0.0
+          },
+          {
+            "body": "Pipe Utilization (% of peak instructions executed over elapsed cycles)",
+            "name": "TEX",
+            "unit": "%",
+            "value": 0.0
+          },
+          {
+            "body": "Pipe Utilization (% of peak instructions executed over elapsed cycles)",
+            "name": "TMA",
+            "unit": "%",
+            "value": 0.0
+          },
+          {
+            "body": "Pipe Utilization (% of peak instructions executed over elapsed cycles)",
+            "name": "WorkID/CLC",
+            "unit": "%",
+            "value": 0.0
+          },
+          {
+            "body": "Pipe Utilization (% of active cycles)",
+            "name": "ALU",
+            "unit": "%",
+            "value": 25.1
+          },
+          {
+            "body": "Pipe Utilization (% of active cycles)",
+            "name": "FMA",
+            "unit": "%",
+            "value": 9.92
+          },
+          {
+            "body": "Pipe Utilization (% of active cycles)",
+            "name": "FP64",
+            "unit": "%",
+            "value": 0.0
+          },
+          {
+            "body": "Pipe Utilization (% of active cycles)",
+            "name": "Tensor (All)",
+            "unit": "%",
+            "value": 0.0
+          },
+          {
+            "body": "Pipe Utilization (% of active cycles)",
+            "name": "Tensor (FP)",
+            "unit": "%",
+            "value": 0.0
+          },
+          {
+            "body": "Pipe Utilization (% of active cycles)",
+            "name": "Tensor (INT)",
+            "unit": "%",
+            "value": 0.0
+          },
+          {
+            "body": "Pipe Utilization (% of active cycles)",
+            "name": "TMA",
+            "unit": "%",
+            "value": 0.0
+          },
+          {
+            "body": "Pipe Utilization (% of peak instructions executed over active cycles)",
+            "name": "ALU",
+            "unit": "%",
+            "value": 24.33
+          },
+          {
+            "body": "Pipe Utilization (% of peak instructions executed over active cycles)",
+            "name": "LSU",
+            "unit": "%",
+            "value": 17.3
+          },
+          {
+            "body": "Pipe Utilization (% of peak instructions executed over active cycles)",
+            "name": "XU",
+            "unit": "%",
+            "value": 14.12
+          },
+          {
+            "body": "Pipe Utilization (% of peak instructions executed over active cycles)",
+            "name": "ADU",
+            "unit": "%",
+            "value": 13.68
+          },
+          {
+            "body": "Pipe Utilization (% of peak instructions executed over active cycles)",
+            "name": "FMA",
+            "unit": "%",
+            "value": 9.05
+          },
+          {
+            "body": "Pipe Utilization (% of peak instructions executed over active cycles)",
+            "name": "CBU",
+            "unit": "%",
+            "value": 3.91
+          },
+          {
+            "body": "Pipe Utilization (% of peak instructions executed over active cycles)",
+            "name": "FMA (FP16)",
+            "unit": "%",
+            "value": 1.53
+          },
+          {
+            "body": "Pipe Utilization (% of peak instructions executed over active cycles)",
+            "name": "Uniform",
+            "unit": "%",
+            "value": 0.24
+          },
+          {
+            "body": "Pipe Utilization (% of peak instructions executed over active cycles)",
+            "name": "FP64",
+            "unit": "%",
+            "value": 0.0
+          },
+          {
+            "body": "Pipe Utilization (% of peak instructions executed over active cycles)",
+            "name": "FP64 (DMMA)",
+            "unit": "%",
+            "value": 0.0
+          },
+          {
+            "body": "Pipe Utilization (% of peak instructions executed over active cycles)",
+            "name": "FP64 (FP64)",
+            "unit": "%",
+            "value": 0.0
+          },
+          {
+            "body": "Pipe Utilization (% of peak instructions executed over active cycles)",
+            "name": "Tensor (FP)",
+            "unit": "%",
+            "value": 0.0
+          },
+          {
+            "body": "Pipe Utilization (% of peak instructions executed over active cycles)",
+            "name": "Tensor (INT)",
+            "unit": "%",
+            "value": 0.0
+          },
+          {
+            "body": "Pipe Utilization (% of peak instructions executed over active cycles)",
+            "name": "TEX",
+            "unit": "%",
+            "value": 0.0
+          },
+          {
+            "body": "Pipe Utilization (% of peak instructions executed over active cycles)",
+            "name": "TMA",
+            "unit": "%",
+            "value": 0.0
+          },
+          {
+            "body": "Pipe Utilization (% of peak instructions executed over active cycles)",
+            "name": "WorkID/CLC",
+            "unit": "%",
+            "value": 0.0
+          }
+        ],
+        "LaunchStats": [
+          {
+            "name": "Block Size",
+            "unit": "",
+            "value": 128.0
+          },
+          {
+            "name": "Cluster Scheduling Policy",
+            "unit": "",
+            "value": "PolicySpread"
+          },
+          {
+            "name": "Cluster Size",
+            "unit": "",
+            "value": 0.0
+          },
+          {
+            "name": "Function Cache Configuration",
+            "unit": "",
+            "value": "CachePreferNone"
+          },
+          {
+            "name": "Grid Size",
+            "unit": "",
+            "value": 3584.0
+          },
+          {
+            "name": "Preferred Cluster Size",
+            "unit": "",
+            "value": 0.0
+          },
+          {
+            "name": "Registers Per Thread",
+            "unit": "register/thread",
+            "value": 29.0
+          },
+          {
+            "name": "Shared Memory Configuration Size",
+            "unit": "byte",
+            "value": 32768.0
+          },
+          {
+            "name": "Driver Shared Memory Per Block",
+            "unit": "byte/block",
+            "value": 1024.0
+          },
+          {
+            "name": "Dynamic Shared Memory Per Block",
+            "unit": "byte/block",
+            "value": 0.0
+          },
+          {
+            "name": "Static Shared Memory Per Block",
+            "unit": "byte/block",
+            "value": 0.0
+          },
+          {
+            "name": "# SMs",
+            "unit": "SM",
+            "value": 48.0
+          },
+          {
+            "name": "Stack Size",
+            "unit": "",
+            "value": 1024.0
+          },
+          {
+            "name": "Threads",
+            "unit": "thread",
+            "value": 458752.0
+          },
+          {
+            "name": "# TPCs",
+            "unit": "",
+            "value": 24.0
+          },
+          {
+            "name": "Enabled TPC IDs",
+            "unit": "",
+            "value": "all"
+          },
+          {
+            "name": "Uses Green Context",
+            "unit": "",
+            "value": 0.0
+          },
+          {
+            "name": "Waves Per SM",
+            "unit": "",
+            "value": 6.22
+          },
+          {
+            "name": "Theoretical Occupancy",
+            "unit": "%",
+            "value": 100.0
+          },
+          {
+            "name": "Achieved Occupancy",
+            "unit": "%",
+            "value": 89.0
+          },
+          {
+            "body": "WorkID/CLC Info",
+            "name": "WorkId/CLC Requests Granted",
+            "unit": "",
+            "value": 0.0
+          },
+          {
+            "body": "WorkID/CLC Info",
+            "name": "WorkId/CLC Requests Granted",
+            "unit": "",
+            "value": 0.0
+          },
+          {
+            "body": "WorkID/CLC Info",
+            "name": "WorkId/CLC Requests Granted",
+            "unit": "",
+            "value": 0.0
+          },
+          {
+            "body": "WorkID/CLC Info",
+            "name": "WorkId/CLC Requests Granted",
+            "unit": "",
+            "value": 0.0
+          },
+          {
+            "body": "WorkID/CLC Info",
+            "name": "WorkId/CLC Requests Granted as CTAs",
+            "unit": "block",
+            "value": 0.0
+          },
+          {
+            "body": "WorkID/CLC Info",
+            "name": "WorkId/CLC Requests Granted as CTAs",
+            "unit": "block",
+            "value": 0.0
+          },
+          {
+            "body": "WorkID/CLC Info",
+            "name": "WorkId/CLC Requests Granted as CTAs",
+            "unit": "block",
+            "value": 0.0
+          },
+          {
+            "body": "WorkID/CLC Info",
+            "name": "WorkId/CLC Requests Granted as CTAs",
+            "unit": "block",
+            "value": 0.0
+          },
+          {
+            "body": "WorkID/CLC Info",
+            "name": "WorkId/CLC Requests",
+            "unit": "",
+            "value": 0.0
+          },
+          {
+            "body": "WorkID/CLC Info",
+            "name": "WorkId/CLC Requests",
+            "unit": "",
+            "value": 0.0
+          },
+          {
+            "body": "WorkID/CLC Info",
+            "name": "WorkId/CLC Requests",
+            "unit": "",
+            "value": 0.0
+          },
+          {
+            "body": "WorkID/CLC Info",
+            "name": "WorkId/CLC Requests",
+            "unit": "",
+            "value": 0.0
+          }
+        ],
+        "MemoryWorkloadAnalysis": [
+          {
+            "name": "Local Memory Spilling Requests",
+            "unit": "",
+            "value": 0.0
+          },
+          {
+            "name": "Local Memory Spilling Request Overhead",
+            "unit": "%",
+            "value": null
+          },
+          {
+            "name": "Mem Busy",
+            "unit": "%",
+            "value": 13.97
+          },
+          {
+            "name": "Max Bandwidth",
+            "unit": "%",
+            "value": 14.96
+          },
+          {
+            "name": "Instructions Executed",
+            "unit": "inst",
+            "value": 3354624.0
+          },
+          {
+            "name": "L1/TEX Hit Rate",
+            "unit": "%",
+            "value": 16.0
+          },
+          {
+            "name": "L2 Persisting Size",
+            "unit": "byte",
+            "value": 4718592.0
+          },
+          {
+            "name": "L2 Compression Success Rate",
+            "unit": "%",
+            "value": 0.0
+          },
+          {
+            "name": "L2 Compression Ratio",
+            "unit": "",
+            "value": 0.0
+          },
+          {
+            "name": "L2 Compression Input Sectors",
+            "unit": "sector",
+            "value": 0.0
+          },
+          {
+            "name": "L2 Hit Rate",
+            "unit": "%",
+            "value": 33.91
+          },
+          {
+            "name": "Mem Pipes Busy",
+            "unit": "%",
+            "value": 13.66
+          }
+        ],
+        "Occupancy": [
+          {
+            "name": "Max Active Clusters",
+            "unit": "cluster",
+            "value": 0.0
+          },
+          {
+            "name": "Max Cluster Size",
+            "unit": "block",
+            "value": 8.0
+          },
+          {
+            "name": "Overall GPU Occupancy",
+            "unit": "%",
+            "value": 0.0
+          },
+          {
+            "name": "Cluster Occupancy",
+            "unit": "%",
+            "value": 0.0
+          },
+          {
+            "name": "Block Limit Barriers",
+            "unit": "block",
+            "value": 24.0
+          },
+          {
+            "name": "Block Limit SM",
+            "unit": "block",
+            "value": 24.0
+          },
+          {
+            "name": "Block Limit Registers",
+            "unit": "block",
+            "value": 16.0
+          },
+          {
+            "name": "Block Limit Shared Mem",
+            "unit": "block",
+            "value": 32.0
+          },
+          {
+            "name": "Block Limit Warps",
+            "unit": "block",
+            "value": 12.0
+          },
+          {
+            "name": "Theoretical Active Warps per SM",
+            "unit": "warp",
+            "value": 48.0
+          },
+          {
+            "name": "Theoretical Occupancy",
+            "unit": "%",
+            "value": 100.0
+          },
+          {
+            "name": "Achieved Occupancy",
+            "unit": "%",
+            "value": 89.0
+          },
+          {
+            "name": "Achieved Active Warps Per SM",
+            "unit": "warp",
+            "value": 42.72
+          },
+          {
+            "name": "Theoretical Warps Per Scheduler",
+            "unit": "warp",
+            "value": 12.0
+          },
+          {
+            "name": "GPU Maximum Warps Per Scheduler",
+            "unit": "warp",
+            "value": 12.0
+          },
+          {
+            "body": "Impact of Varying Register Count Per Thread",
+            "name": "% Occupancy Per Register Count",
+            "unit": "%/register",
+            "value": "10876 (100; 100; 100; 100; 100; 100; 100; 100; 100; 100; 100; 100; 100; 100; 100; 100; 100; 100; 100; 100; 100; 100; 100; 100; 100; 100; 100; 100; 100; 100; 100; 100; 100; 100; 100; 100; 100; 100; 100; 100; 100; 83; 83; 83; 83; 83; 83; 83; 83; 75; 75; 75; 75; 75; 75; 75; 75; 66; 66; 66; 66; 66; 66; 66; 66; 58; 58; 58; 58; 58; 58; 58; 58; 50; 50; 50; 50; 50; 50; 50; 50; 41; 41; 41; 41; 41; 41; 41; 41; 41; 41; 41; 41; 41; 41; 41; 41; 33; 33; 33; 33; 33; 33; 33; 33; 33; 33; 33; 33; 33; 33; 33; 33; 33; 33; 33; 33; 33; 33; 33; 33; 33; 33; 33; 33; 33; 33; 33; 33; 25; 25; 25; 25; 25; 25; 25; 25; 25; 25; 25; 25; 25; 25; 25; 25; 25; 25; 25; 25; 25; 25; 25; 25; 25; 25; 25; 25; 25; 25; 25; 25; 25; 25; 25; 25; 25; 25; 25; 25; 16; 16; 16; 16; 16; 16; 16; 16; 16; 16; 16; 16; 16; 16; 16; 16; 16; 16; 16; 16; 16; 16; 16; 16; 16; 16; 16; 16; 16; 16; 16; 16; 16; 16; 16; 16; 16; 16; 16; 16; 16; 16; 16; 16; 16; 16; 16; 16; 16; 16; 16; 16; 16; 16; 16; 16; 16; 16; 16; 16; 16; 16; 16; 16; 16; 16; 16; 16; 16; 16; 16; 16; 16; 16; 16; 16; 16; 16; 16; 16; 16; 16; 16; 16; 16; 16; 16; 16)"
+          },
+          {
+            "body": "Impact of Varying Register Count Per Thread",
+            "name": "Registers Per Thread",
+            "unit": "register/thread",
+            "value": 29.0
+          },
+          {
+            "body": "Impact of Varying Block Size",
+            "name": "% Occupancy Per Block Size",
+            "unit": "%",
+            "value": "5270 (50; 50; 50; 100; 100; 100; 100; 100; 100; 93; 93; 100; 100; 87; 87; 100; 100; 93; 93; 83; 83; 91; 91; 100; 100; 81; 81; 87; 87; 93; 93; 100; 100; 70; 70; 75; 75; 79; 79; 83; 83; 87; 87; 91; 91; 95; 95; 100; 100; 52; 52; 54; 54; 56; 56; 58; 58; 60; 60; 62; 62; 64; 64; 66; 66)"
+          },
+          {
+            "body": "Impact of Varying Block Size",
+            "name": "Block Size",
+            "unit": "",
+            "value": 128.0
+          },
+          {
+            "body": "Impact of Varying Shared Memory Usage Per Block",
+            "name": "% Occupancy Per Shared Mem Size",
+            "unit": "%/byte",
+            "value": "1959 (100; 100; 100; 100; 100; 100; 83; 75; 66; 58; 50; 41; 41; 33; 33; 33; 33; 25; 25; 25; 25; 25; 16; 16; 16; 16; 16; 16; 16; 16; 16; 16; 16; 8; 8; 8; 8; 8; 8; 8; 8; 8; 8; 8; 8; 8; 8; 8; 8; 8; 8; 8; 8; 8; 8; 8; 8; 8; 8; 8; 8; 8; 8; 8; 8; 8; 8; 8; 8; 8; 8; 8; 8; 8; 8; 8; 8; 8; 8; 8; 8; 8; 8; 8; 8; 8; 8; 8; 8; 8; 8; 8; 8; 8; 8; 8; 8; 0; 0; 0; 0; 0; 0; 0; 0; 0; 0; 0; 0; 0; 0; 0; 0; 0; 0; 0; 0; 0; 0; 0; 0; 0; 0; 0; 0; 0; 0; 0; 0; 0; 0; 0; 0; 0; 0; 0; 0; 0; 0; 0; 0; 0; 0; 0; 0; 0; 0; 0; 0; 0; 0; 0; 0; 0; 0; 0; 0; 0; 0; 0; 0; 0; 0; 0; 0; 0; 0; 0; 0; 0; 0; 0; 0; 0; 0; 0; 0; 0; 0; 0; 0; 0; 0; 0; 0; 0; 0; 0; 0; 0; 0; 0; 0; 0; 0; 0; 0; 0; 0; 0)"
+          },
+          {
+            "body": "Impact of Varying Shared Memory Usage Per Block",
+            "name": "Shared Memory Per Block",
+            "unit": "byte/block",
+            "value": 1024.0
+          },
+          {
+            "body": "Impact of Varying Block Barriers",
+            "name": "% Occupancy Per Block Barriers Size",
+            "unit": "",
+            "value": "692 (100; 100; 100; 66; 50; 33; 33; 25; 25; 16; 16; 16; 16; 8; 8; 8; 8; 8; 8; 8; 8; 8; 8; 8; 8; 0; 0; 0; 0; 0; 0; 0; 0; 0; 0; 0; 0; 0; 0; 0; 0; 0; 0; 0; 0; 0; 0; 0; 0)"
+          },
+          {
+            "body": "Impact of Varying Block Barriers",
+            "name": "Block Barrier Count",
+            "unit": "",
+            "value": 0.0
+          },
+          {
+            "body": "Impact of Varying Cluster Size",
+            "name": "Cluster Size",
+            "unit": "",
+            "value": 0.0
+          },
+          {
+            "body": "Impact of Varying Cluster Size",
+            "name": "Active Clusters",
+            "unit": "",
+            "value": 0.0
+          },
+          {
+            "body": "Impact of Varying Register Count Per Thread",
+            "name": "# Warps Per Register Count",
+            "unit": "",
+            "value": "5264 (48; 48; 48; 48; 48; 48; 48; 48; 48; 48; 48; 48; 48; 48; 48; 48; 48; 48; 48; 48; 48; 48; 48; 48; 48; 48; 48; 48; 48; 48; 48; 48; 48; 48; 48; 48; 48; 48; 48; 48; 48; 40; 40; 40; 40; 40; 40; 40; 40; 36; 36; 36; 36; 36; 36; 36; 36; 32; 32; 32; 32; 32; 32; 32; 32; 28; 28; 28; 28; 28; 28; 28; 28; 24; 24; 24; 24; 24; 24; 24; 24; 20; 20; 20; 20; 20; 20; 20; 20; 20; 20; 20; 20; 20; 20; 20; 20; 16; 16; 16; 16; 16; 16; 16; 16; 16; 16; 16; 16; 16; 16; 16; 16; 16; 16; 16; 16; 16; 16; 16; 16; 16; 16; 16; 16; 16; 16; 16; 16; 12; 12; 12; 12; 12; 12; 12; 12; 12; 12; 12; 12; 12; 12; 12; 12; 12; 12; 12; 12; 12; 12; 12; 12; 12; 12; 12; 12; 12; 12; 12; 12; 12; 12; 12; 12; 12; 12; 12; 12; 8; 8; 8; 8; 8; 8; 8; 8; 8; 8; 8; 8; 8; 8; 8; 8; 8; 8; 8; 8; 8; 8; 8; 8; 8; 8; 8; 8; 8; 8; 8; 8; 8; 8; 8; 8; 8; 8; 8; 8; 8; 8; 8; 8; 8; 8; 8; 8; 8; 8; 8; 8; 8; 8; 8; 8; 8; 8; 8; 8; 8; 8; 8; 8; 8; 8; 8; 8; 8; 8; 8; 8; 8; 8; 8; 8; 8; 8; 8; 8; 8; 8; 8; 8; 8; 8; 8; 8)"
+          },
+          {
+            "body": "Impact of Varying Register Count Per Thread",
+            "name": "Registers Per Thread",
+            "unit": "register/thread",
+            "value": 29.0
+          },
+          {
+            "body": "Impact of Varying Block Size",
+            "name": "Block Size",
+            "unit": "",
+            "value": 128.0
+          },
+          {
+            "body": "Impact of Varying Block Size",
+            "name": "# Warps Per Block Size",
+            "unit": "",
+            "value": "2540 (24; 24; 24; 48; 48; 48; 48; 48; 48; 45; 45; 48; 48; 42; 42; 48; 48; 45; 45; 40; 40; 44; 44; 48; 48; 39; 39; 42; 42; 45; 45; 48; 48; 34; 34; 36; 36; 38; 38; 40; 40; 42; 42; 44; 44; 46; 46; 48; 48; 25; 25; 26; 26; 27; 27; 28; 28; 29; 29; 30; 30; 31; 31; 32; 32)"
+          },
+          {
+            "body": "Impact of Varying Shared Memory Usage Per Block",
+            "name": "# Warps Per Shared Mem Size",
+            "unit": "",
+            "value": "956 (48; 48; 48; 48; 48; 48; 40; 36; 32; 28; 24; 20; 20; 16; 16; 16; 16; 12; 12; 12; 12; 12; 8; 8; 8; 8; 8; 8; 8; 8; 8; 8; 8; 4; 4; 4; 4; 4; 4; 4; 4; 4; 4; 4; 4; 4; 4; 4; 4; 4; 4; 4; 4; 4; 4; 4; 4; 4; 4; 4; 4; 4; 4; 4; 4; 4; 4; 4; 4; 4; 4; 4; 4; 4; 4; 4; 4; 4; 4; 4; 4; 4; 4; 4; 4; 4; 4; 4; 4; 4; 4; 4; 4; 4; 4; 4; 4; 0; 0; 0; 0; 0; 0; 0; 0; 0; 0; 0; 0; 0; 0; 0; 0; 0; 0; 0; 0; 0; 0; 0; 0; 0; 0; 0; 0; 0; 0; 0; 0; 0; 0; 0; 0; 0; 0; 0; 0; 0; 0; 0; 0; 0; 0; 0; 0; 0; 0; 0; 0; 0; 0; 0; 0; 0; 0; 0; 0; 0; 0; 0; 0; 0; 0; 0; 0; 0; 0; 0; 0; 0; 0; 0; 0; 0; 0; 0; 0; 0; 0; 0; 0; 0; 0; 0; 0; 0; 0; 0; 0; 0; 0; 0; 0; 0; 0; 0; 0; 0; 0; 0)"
+          },
+          {
+            "body": "Impact of Varying Shared Memory Usage Per Block",
+            "name": "Shared Memory Per Block",
+            "unit": "byte/block",
+            "value": 1024.0
+          },
+          {
+            "body": "Impact of Varying Block Barriers",
+            "name": "Block Barrier Count",
+            "unit": "",
+            "value": 0.0
+          },
+          {
+            "body": "Impact of Varying Block Barriers",
+            "name": "# Warps Per Block Barriers Size",
+            "unit": "",
+            "value": "336 (48; 48; 48; 32; 24; 16; 16; 12; 12; 8; 8; 8; 8; 4; 4; 4; 4; 4; 4; 4; 4; 4; 4; 4; 4; 0; 0; 0; 0; 0; 0; 0; 0; 0; 0; 0; 0; 0; 0; 0; 0; 0; 0; 0; 0; 0; 0; 0; 0)"
+          },
+          {
+            "body": "Impact of Varying Cluster Size",
+            "name": "Cluster Size",
+            "unit": "",
+            "value": 0.0
+          },
+          {
+            "body": "Impact of Varying Cluster Size",
+            "name": "Active Clusters",
+            "unit": "",
+            "value": 0.0
+          }
+        ],
+        "SchedulerStats": [
+          {
+            "name": "One or More Eligible",
+            "unit": "%",
+            "value": 60.22
+          },
+          {
+            "name": "Issued Warp Per Scheduler",
+            "unit": "",
+            "value": 0.6
+          },
+          {
+            "name": "No Eligible",
+            "unit": "%",
+            "value": 39.78
+          },
+          {
+            "name": "Theoretical Active Warps Per Scheduler",
+            "unit": "warp",
+            "value": 12.0
+          },
+          {
+            "name": "Active Warps Per Scheduler",
+            "unit": "warp",
+            "value": 12.93
+          },
+          {
+            "name": "Eligible Warps Per Scheduler",
+            "unit": "warp",
+            "value": 1.67
+          },
+          {
+            "body": "Warps Per Scheduler",
+            "name": "Issued Warp Per Scheduler",
+            "unit": "",
+            "value": 0.6
+          },
+          {
+            "body": "Warps Per Scheduler",
+            "name": "Theoretical Warps Per Scheduler",
+            "unit": "warp",
+            "value": 12.0
+          },
+          {
+            "body": "Warps Per Scheduler",
+            "name": "GPU Maximum Warps Per Scheduler",
+            "unit": "warp",
+            "value": 12.0
+          },
+          {
+            "body": "Warps Per Scheduler",
+            "name": "Active Warps Per Scheduler",
+            "unit": "warp",
+            "value": 12.93
+          },
+          {
+            "body": "Warps Per Scheduler",
+            "name": "Eligible Warps Per Scheduler",
+            "unit": "warp",
+            "value": 1.67
+          }
+        ],
+        "SpeedOfLight": [
+          {
+            "name": "SM Frequency",
+            "unit": "hz",
+            "value": 2094833485.4
+          },
+          {
+            "name": "Elapsed Cycles",
+            "unit": "cycle",
+            "value": 45930.0
+          },
+          {
+            "name": "Memory Throughput",
+            "unit": "%",
+            "value": 14.96
+          },
+          {
+            "name": "Duration",
+            "unit": "ns",
+            "value": 21920.0
+          },
+          {
+            "name": "L1/TEX Cache Throughput",
+            "unit": "%",
+            "value": 17.3
+          },
+          {
+            "name": "Waves Per SM",
+            "unit": "",
+            "value": 6.22
+          },
+          {
+            "name": "L2 Cache Throughput",
+            "unit": "%",
+            "value": 14.96
+          },
+          {
+            "name": "SM Active Cycles",
+            "unit": "cycle",
+            "value": 36254.71
+          },
+          {
+            "name": "Compute (SM) Throughput",
+            "unit": "%",
+            "value": 38.05
+          },
+          {
+            "body": "GPU Throughput",
+            "name": "Memory [%]",
+            "unit": "%",
+            "value": 14.96
+          },
+          {
+            "body": "GPU Throughput",
+            "name": "Compute (SM) [%]",
+            "unit": "%",
+            "value": 38.05
+          },
+          {
+            "body": "Compute Throughput Breakdown",
+            "name": "SM: Inst Executed",
+            "unit": "%",
+            "value": 38.05
+          },
+          {
+            "body": "Compute Throughput Breakdown",
+            "name": "SM: Issue Active",
+            "unit": "%",
+            "value": 38.05
+          },
+          {
+            "body": "Compute Throughput Breakdown",
+            "name": "SM: Pipe Aluheavy Cycles Active",
+            "unit": "%",
+            "value": 24.84
+          },
+          {
+            "body": "Compute Throughput Breakdown",
+            "name": "SM: Pipe Fmaheavy Cycles Active",
+            "unit": "%",
+            "value": 23.68
+          },
+          {
+            "body": "Compute Throughput Breakdown",
+            "name": "SM: Inst Executed Pipe Lsu",
+            "unit": "%",
+            "value": 13.66
+          },
+          {
+            "body": "Compute Throughput Breakdown",
+            "name": "SM: Inst Executed Pipe Cbu Pred On Any",
+            "unit": "%",
+            "value": 12.36
+          },
+          {
+            "body": "Compute Throughput Breakdown",
+            "name": "SM: Inst Executed Pipe Xu",
+            "unit": "%",
+            "value": 11.15
+          },
+          {
+            "body": "Compute Throughput Breakdown",
+            "name": "SM: Inst Executed Pipe Adu",
+            "unit": "%",
+            "value": 10.8
+          },
+          {
+            "body": "Compute Throughput Breakdown",
+            "name": "SM: Mio Inst Issued",
+            "unit": "%",
+            "value": 8.15
+          },
+          {
+            "body": "Compute Throughput Breakdown",
+            "name": "SM: Pipe Fma Cycles Active",
+            "unit": "%",
+            "value": 7.83
+          },
+          {
+            "body": "Compute Throughput Breakdown",
+            "name": "SM: Mio Pq Read Cycles Active",
+            "unit": "%",
+            "value": 6.78
+          },
+          {
+            "body": "Compute Throughput Breakdown",
+            "name": "SM: Mio Pq Write Cycles Active",
+            "unit": "%",
+            "value": 6.78
+          },
+          {
+            "body": "Compute Throughput Breakdown",
+            "name": "IDC: Request Cycles Active",
+            "unit": "%",
+            "value": 4.66
+          },
+          {
+            "body": "Compute Throughput Breakdown",
+            "name": "SM: Mio2rf Writeback Active",
+            "unit": "%",
+            "value": 2.6
+          },
+          {
+            "body": "Compute Throughput Breakdown",
+            "name": "SM: Memory Throughput Internal Activity",
+            "unit": "%",
+            "value": 1.95
+          },
+          {
+            "body": "Compute Throughput Breakdown",
+            "name": "SM: Inst Executed Pipe Uniform",
+            "unit": "%",
+            "value": 0.19
+          },
+          {
+            "body": "Compute Throughput Breakdown",
+            "name": "SM: Inst Executed Pipe Ipa",
+            "unit": "%",
+            "value": 0.0
+          },
+          {
+            "body": "Compute Throughput Breakdown",
+            "name": "SM: Inst Executed Pipe Tex",
+            "unit": "%",
+            "value": 0.0
+          },
+          {
+            "body": "Compute Throughput Breakdown",
+            "name": "SM: Instruction Throughput Internal Activity",
+            "unit": "%",
+            "value": 0.0
+          },
+          {
+            "body": "Compute Throughput Breakdown",
+            "name": "SM: Pipe Fp64 Cycles Active",
+            "unit": "%",
+            "value": 0.0
+          },
+          {
+            "body": "Compute Throughput Breakdown",
+            "name": "SM: Pipe Tensor Cycles Active",
+            "unit": "%",
+            "value": 0.0
+          },
+          {
+            "body": "Compute Throughput Breakdown",
+            "name": "SM: Pipe Tma Cycles Active",
+            "unit": "%",
+            "value": 0.0
+          },
+          {
+            "body": "Memory Throughput Breakdown",
+            "name": "L2: Xbar2lts Cycles Active",
+            "unit": "%",
+            "value": 14.96
+          },
+          {
+            "body": "Memory Throughput Breakdown",
+            "name": "L2: T Sectors",
+            "unit": "%",
+            "value": 13.97
+          },
+          {
+            "body": "Memory Throughput Breakdown",
+            "name": "L1: Lsuin Requests",
+            "unit": "%",
+            "value": 13.66
+          },
+          {
+            "body": "Memory Throughput Breakdown",
+            "name": "L2: D Sectors",
+            "unit": "%",
+            "value": 9.43
+          },
+          {
+            "body": "Memory Throughput Breakdown",
+            "name": "GPU: Compute Memory Access Throughput Internal Activity",
+            "unit": "%",
+            "value": 8.66
+          },
+          {
+            "body": "Memory Throughput Breakdown",
+            "name": "L2: Lts2xbar Cycles Active",
+            "unit": "%",
+            "value": 8.59
+          },
+          {
+            "body": "Memory Throughput Breakdown",
+            "name": "L2: T Tag Requests",
+            "unit": "%",
+            "value": 8.29
+          },
+          {
+            "body": "Memory Throughput Breakdown",
+            "name": "L1: Data Pipe Lsu Wavefronts",
+            "unit": "%",
+            "value": 7.82
+          },
+          {
+            "body": "Memory Throughput Breakdown",
+            "name": "L1: Lsu Writeback Active",
+            "unit": "%",
+            "value": 6.18
+          },
+          {
+            "body": "Memory Throughput Breakdown",
+            "name": "L1: M Xbar2l1tex Read Sectors",
+            "unit": "%",
+            "value": 5.17
+          },
+          {
+            "body": "Memory Throughput Breakdown",
+            "name": "L1: M L1tex2xbar Req Cycles Active",
+            "unit": "%",
+            "value": 3.9
+          },
+          {
+            "body": "Memory Throughput Breakdown",
+            "name": "L1: Data Bank Reads",
+            "unit": "%",
+            "value": 1.0
+          },
+          {
+            "body": "Memory Throughput Breakdown",
+            "name": "L1: Data Bank Writes",
+            "unit": "%",
+            "value": 0.98
+          },
+          {
+            "body": "Memory Throughput Breakdown",
+            "name": "L1: Texin Sm2tex Req Cycles Active",
+            "unit": "%",
+            "value": 0.02
+          },
+          {
+            "body": "Memory Throughput Breakdown",
+            "name": "GPU: Compute Memory Request Throughput Internal Activity",
+            "unit": "%",
+            "value": 0.0
+          },
+          {
+            "body": "Memory Throughput Breakdown",
+            "name": "L1: Data Pipe Tex Wavefronts",
+            "unit": "%",
+            "value": 0.0
+          },
+          {
+            "body": "Memory Throughput Breakdown",
+            "name": "L1: F Wavefronts",
+            "unit": "%",
+            "value": 0.0
+          },
+          {
+            "body": "Memory Throughput Breakdown",
+            "name": "L1: Tex Writeback Active",
+            "unit": "%",
+            "value": 0.0
+          },
+          {
+            "body": "Memory Throughput Breakdown",
+            "name": "L2: D Atomic Input Cycles Active",
+            "unit": "%",
+            "value": 0.0
+          },
+          {
+            "body": "Memory Throughput Breakdown",
+            "name": "L2: D Decomp Input Sectors",
+            "unit": "%",
+            "value": 0.0
+          }
+        ],
+        "WarpStateStats": [
+          {
+            "name": "Warp Cycles Per Issued Instruction",
+            "unit": "cycle",
+            "value": 21.47
+          },
+          {
+            "name": "Warp Cycles Per Executed Instruction",
+            "unit": "cycle",
+            "value": 21.47
+          },
+          {
+            "name": "Issued Warp Per Scheduler",
+            "unit": "",
+            "value": 0.6
+          },
+          {
+            "name": "Avg. Active Threads Per Warp",
+            "unit": "",
+            "value": 32.0
+          },
+          {
+            "name": "Avg. Not Predicated Off Threads Per Warp",
+            "unit": "",
+            "value": 29.14
+          },
+          {
+            "body": "Warp State (All Cycles)",
+            "name": "Stall No Instruction",
+            "unit": "inst",
+            "value": 7.43
+          },
+          {
+            "body": "Warp State (All Cycles)",
+            "name": "Stall Long Scoreboard",
+            "unit": "inst",
+            "value": 6.41
+          },
+          {
+            "body": "Warp State (All Cycles)",
+            "name": "Stall Wait",
+            "unit": "inst",
+            "value": 2.27
+          },
+          {
+            "body": "Warp State (All Cycles)",
+            "name": "Stall Not Selected",
+            "unit": "inst",
+            "value": 1.93
+          },
+          {
+            "body": "Warp State (All Cycles)",
+            "name": "Stall Short Scoreboard",
+            "unit": "inst",
+            "value": 1.15
+          },
+          {
+            "body": "Warp State (All Cycles)",
+            "name": "Selected",
+            "unit": "inst",
+            "value": 1.0
+          },
+          {
+            "body": "Warp State (All Cycles)",
+            "name": "Stall Branch Resolving",
+            "unit": "inst",
+            "value": 0.72
+          },
+          {
+            "body": "Warp State (All Cycles)",
+            "name": "Stall Math Pipe Throttle",
+            "unit": "inst",
+            "value": 0.29
+          },
+          {
+            "body": "Warp State (All Cycles)",
+            "name": "Stall Dispatch Stall",
+            "unit": "inst",
+            "value": 0.25
+          },
+          {
+            "body": "Warp State (All Cycles)",
+            "name": "Stall Drain",
+            "unit": "inst",
+            "value": 0.13
+          },
+          {
+            "body": "Warp State (All Cycles)",
+            "name": "Stall MIO Throttle",
+            "unit": "inst",
+            "value": 0.13
+          },
+          {
+            "body": "Warp State (All Cycles)",
+            "name": "Stall Barrier",
+            "unit": "inst",
+            "value": 0.0
+          },
+          {
+            "body": "Warp State (All Cycles)",
+            "name": "Stall LG Throttle",
+            "unit": "inst",
+            "value": 0.0
+          },
+          {
+            "body": "Warp State (All Cycles)",
+            "name": "Stall Membar",
+            "unit": "inst",
+            "value": 0.0
+          },
+          {
+            "body": "Warp State (All Cycles)",
+            "name": "Stall Misc",
+            "unit": "inst",
+            "value": 0.0
+          },
+          {
+            "body": "Warp State (All Cycles)",
+            "name": "Stall Sleeping",
+            "unit": "inst",
+            "value": 0.0
+          },
+          {
+            "body": "Warp State (All Cycles)",
+            "name": "Stall Tex Throttle",
+            "unit": "inst",
+            "value": 0.0
+          }
+        ]
+      },
+      "status": "ok"
+    },
+    "runs_ms": [
+      0.01626226119697094,
+      0.014646019786596298
+    ],
+    "stage": "baseline",
+    "status": "ok"
+  },
+  "best": {
+    "config": {
+      "ptxas": {
+        "force-load-cache": "cg",
+        "force-store-cache": "cs",
+        "maxrregcount": null,
+        "opt-level": null,
+        "register-usage-level": null
+      },
+      "schedule": {
+        "auto_max_extent": null,
+        "auto_max_step": null,
+        "buffer_reuse": null,
+        "buffer_versions": null,
+        "coalesced_width": null,
+        "enable_async_copy": null,
+        "epilogue_fusion": null,
+        "gemm_warp_policy": null,
+        "hoist_invariant_load": null,
+        "layout_cost_model": null,
+        "loop_fusion": null,
+        "loop_interchange": null,
+        "per_buffer_cache_policy": null,
+        "pipeline_order": null,
+        "pipeline_stage": null,
+        "prefer_instruction": null,
+        "reduction_fusion": null,
+        "reuse_predicate": null,
+        "synchronization": null,
+        "tile_grouping": null,
+        "unroll_local_access": null
+      }
+    },
+    "experiment": 2,
+    "latency_ms": 0.015397677198052406,
+    "speedup": 1.003667000743356
+  },
+  "hardware": {
+    "compute_capability": "12.1",
+    "cuda_version": "13.0",
+    "device_index": 0,
+    "gpu": "NVIDIA GB10",
+    "gpu_uuid": "951bc0e4-17da-9b9d-9cf6-1e1d920d7ace",
+    "python": "3.12.3",
+    "tilelang_version": "0.1.16+gitfdcec18c",
+    "torch_version": "2.14.1+cu130"
+  },
+  "kernel": "group_per_split_token_cast_to_fp8_kernel",
+  "operator": "group_cast_test_gb10",
+  "phases": {
+    "pipeline": {
+      "failed": 0,
+      "latency_reduction_pct": 0.0,
+      "rounds": 0,
+      "speedup": 1.0,
+      "trials": []
+    },
+    "ptxas": {
+      "failed": 0,
+      "latency_reduction_pct": 0.36536029785178004,
+      "rounds": 2,
+      "speedup": 1.003667000743356,
+      "trials": [
+        {
+          "best_before_ms": 0.015454140491783619,
+          "config": {
+            "ptxas": {
+              "force-load-cache": "ca",
+              "force-store-cache": "wb",
+              "maxrregcount": null,
+              "opt-level": null,
+              "register-usage-level": null
+            },
+            "schedule": {
+              "auto_max_extent": null,
+              "auto_max_step": null,
+              "buffer_reuse": null,
+              "buffer_versions": null,
+              "coalesced_width": null,
+              "enable_async_copy": null,
+              "epilogue_fusion": null,
+              "gemm_warp_policy": null,
+              "hoist_invariant_load": null,
+              "layout_cost_model": null,
+              "loop_fusion": null,
+              "loop_interchange": null,
+              "per_buffer_cache_policy": null,
+              "pipeline_order": null,
+              "pipeline_stage": null,
+              "prefer_instruction": null,
+              "reduction_fusion": null,
+              "reuse_predicate": null,
+              "synchronization": null,
+              "tile_grouping": null,
+              "unroll_local_access": null
+            }
+          },
+          "decision": {
+            "explore": 0.15,
+            "focus": [],
+            "reason": "Baseline 15.45 us, long scoreboard 6.41, L2 hit 34%; test streaming vs cached access for overlapping split rows.",
+            "space": {
+              "force-load-cache": [
+                "ca",
+                "cg",
+                "cs",
+                "lu"
+              ],
+              "force-store-cache": [
+                "wb",
+                "cg",
+                "cs"
+              ]
+            }
+          },
+          "error": null,
+          "experiment": 1,
+          "historical_best_ms": 0.015454140491783619,
+          "improved": false,
+          "kernels": [
+            "group_per_split_token_cast_to_fp8_kernel"
+          ],
+          "mean_ms": 0.015483970753848553,
+          "ncu": {
+            "launch": {
+              "Block Size": "(128, 1, 1)",
+              "Context": "1",
+              "Device": "0",
+              "Grid Size": "(224, 8, 2)",
+              "ID": "0",
+              "Kernel Name": "group_per_split_token_cast_to_fp8_kernel",
+              "Process ID": "2083900",
+              "Stream": "7"
+            },
+            "missing": [],
+            "rules": [
+              {
+                "description": "This workload exhibits low compute throughput and memory bandwidth utilization relative to the peak performance of this device. Achieved compute throughput and/or memory bandwidth below 60.0% of peak typically indicate latency issues. Look at Scheduler Statistics and Warp State Statistics for potential reasons.",
+                "name": "SOLBottleneck",
+                "section": "SpeedOfLight"
+              },
+              {
+                "description": "ALU is the highest-utilized pipeline (23.9%) based on elapsed cycles in the workload, taking into account the rates of its different instructions. It executes integer and logic operations. It is well-utilized, but should not be a bottleneck.",
+                "name": "HighPipeUtilization",
+                "section": "ComputeWorkloadAnalysis"
+              },
+              {
+                "description": "The optional metric smsp__pcsamp_sample_count could not be found. Collecting it as an additional metric could enable the rule to provide more guidance.",
+                "name": "CPIStall",
+                "section": "WarpStateStats"
+              },
+              {
+                "description": "On average, each warp of this workload spends 5.9 cycles being stalled waiting for a scoreboard dependency on a L1TEX (local, global, surface, texture) operation. Find the instruction producing the data being waited upon to identify the culprit. To reduce the number of cycles waiting on L1TEX data accesses verify the memory access patterns are optimal for the target architecture, attempt to increase cache hit rates by increasing data locality (coalescing), or by changing the cache configuration. Consider moving frequently used data to shared memory. This stall type represents about 36.3% of the total average of 16.2 cycles between issuing two instructions.",
+                "name": "CPIStall",
+                "section": "WarpStateStats"
+              },
+              {
+                "description": "Check the Warp Stall Sampling (All Samples) table for the top stall locations in your source based on sampling data. The Profiling Guide (https://docs.nvidia.com/nsight-compute/ProfilingGuide/index.html#metrics-reference) provides more details on each stall reason.",
+                "name": "CPIStall",
+                "section": "WarpStateStats"
+              },
+              {
+                "description": "The difference between calculated theoretical (100.0%) and measured achieved occupancy (79.4%) can be the result of warp scheduling overheads or workload imbalances during the kernel execution. Load imbalances can occur between warps within a block as well as across blocks of the same kernel. See the CUDA Best Practices Guide (https://docs.nvidia.com/cuda/cuda-c-best-practices-guide/index.html#occupancy) for more details on optimizing occupancy.",
+                "name": "AchievedOccupancy",
+                "section": "Occupancy"
+              }
+            ],
+            "sections": {
+              "ComputeWorkloadAnalysis": [
+                {
+                  "name": "Executed Ipc Active",
+                  "unit": "inst/cycle",
+                  "value": 2.63
+                },
+                {
+                  "name": "Executed Ipc Elapsed",
+                  "unit": "inst/cycle",
+                  "value": 1.83
+                },
+                {
+                  "name": "Issue Slots Busy",
+                  "unit": "%",
+                  "value": 45.83
+                },
+                {
+                  "name": "Issued Ipc Active",
+                  "unit": "inst/cycle",
+                  "value": 2.63
+                },
+                {
+                  "name": "Max. Issued Slots Busy",
+                  "unit": "%",
+                  "value": 49.08
+                },
+                {
+                  "name": "SM Busy",
+                  "unit": "%",
+                  "value": 45.83
+                },
+                {
+                  "body": "Pipe Utilization (% of elapsed cycles)",
+                  "name": "ALU",
+                  "unit": "%",
+                  "value": 23.88
+                },
+                {
+                  "body": "Pipe Utilization (% of elapsed cycles)",
+                  "name": "FMA",
+                  "unit": "%",
+                  "value": 9.39
+                },
+                {
+                  "body": "Pipe Utilization (% of elapsed cycles)",
+                  "name": "FP64",
+                  "unit": "%",
+                  "value": 0.0
+                },
+                {
+                  "body": "Pipe Utilization (% of elapsed cycles)",
+                  "name": "Tensor (All)",
+                  "unit": "%",
+                  "value": 0.0
+                },
+                {
+                  "body": "Pipe Utilization (% of elapsed cycles)",
+                  "name": "Tensor (FP)",
+                  "unit": "%",
+                  "value": 0.0
+                },
+                {
+                  "body": "Pipe Utilization (% of elapsed cycles)",
+                  "name": "Tensor (INT)",
+                  "unit": "%",
+                  "value": 0.0
+                },
+                {
+                  "body": "Pipe Utilization (% of elapsed cycles)",
+                  "name": "TMA",
+                  "unit": "%",
+                  "value": 0.0
+                },
+                {
+                  "body": "Pipe Utilization (% of peak instructions executed over elapsed cycles)",
+                  "name": "ALU",
+                  "unit": "%",
+                  "value": 23.14
+                },
+                {
+                  "body": "Pipe Utilization (% of peak instructions executed over elapsed cycles)",
+                  "name": "LSU",
+                  "unit": "%",
+                  "value": 16.45
+                },
+                {
+                  "body": "Pipe Utilization (% of peak instructions executed over elapsed cycles)",
+                  "name": "XU",
+                  "unit": "%",
+                  "value": 13.43
+                },
+                {
+                  "body": "Pipe Utilization (% of peak instructions executed over elapsed cycles)",
+                  "name": "ADU",
+                  "unit": "%",
+                  "value": 13.0
+                },
+                {
+                  "body": "Pipe Utilization (% of peak instructions executed over elapsed cycles)",
+                  "name": "FMA",
+                  "unit": "%",
+                  "value": 8.6
+                },
+                {
+                  "body": "Pipe Utilization (% of peak instructions executed over elapsed cycles)",
+                  "name": "CBU",
+                  "unit": "%",
+                  "value": 3.72
+                },
+                {
+                  "body": "Pipe Utilization (% of peak instructions executed over elapsed cycles)",
+                  "name": "FMA (FP16)",
+                  "unit": "%",
+                  "value": 1.45
+                },
+                {
+                  "body": "Pipe Utilization (% of peak instructions executed over elapsed cycles)",
+                  "name": "Uniform",
+                  "unit": "%",
+                  "value": 0.22
+                },
+                {
+                  "body": "Pipe Utilization (% of peak instructions executed over elapsed cycles)",
+                  "name": "FP64",
+                  "unit": "%",
+                  "value": 0.0
+                },
+                {
+                  "body": "Pipe Utilization (% of peak instructions executed over elapsed cycles)",
+                  "name": "FP64 (DMMA)",
+                  "unit": "%",
+                  "value": 0.0
+                },
+                {
+                  "body": "Pipe Utilization (% of peak instructions executed over elapsed cycles)",
+                  "name": "FP64 (FP64)",
+                  "unit": "%",
+                  "value": 0.0
+                },
+                {
+                  "body": "Pipe Utilization (% of peak instructions executed over elapsed cycles)",
+                  "name": "Tensor (FP)",
+                  "unit": "%",
+                  "value": 0.0
+                },
+                {
+                  "body": "Pipe Utilization (% of peak instructions executed over elapsed cycles)",
+                  "name": "Tensor (INT)",
+                  "unit": "%",
+                  "value": 0.0
+                },
+                {
+                  "body": "Pipe Utilization (% of peak instructions executed over elapsed cycles)",
+                  "name": "TEX",
+                  "unit": "%",
+                  "value": 0.0
+                },
+                {
+                  "body": "Pipe Utilization (% of peak instructions executed over elapsed cycles)",
+                  "name": "TMA",
+                  "unit": "%",
+                  "value": 0.0
+                },
+                {
+                  "body": "Pipe Utilization (% of peak instructions executed over elapsed cycles)",
+                  "name": "WorkID/CLC",
+                  "unit": "%",
+                  "value": 0.0
+                },
+                {
+                  "body": "Pipe Utilization (% of active cycles)",
+                  "name": "ALU",
+                  "unit": "%",
+                  "value": 34.28
+                },
+                {
+                  "body": "Pipe Utilization (% of active cycles)",
+                  "name": "FMA",
+                  "unit": "%",
+                  "value": 13.49
+                },
+                {
+                  "body": "Pipe Utilization (% of active cycles)",
+                  "name": "FP64",
+                  "unit": "%",
+                  "value": 0.0
+                },
+                {
+                  "body": "Pipe Utilization (% of active cycles)",
+                  "name": "Tensor (All)",
+                  "unit": "%",
+                  "value": 0.0
+                },
+                {
+                  "body": "Pipe Utilization (% of active cycles)",
+                  "name": "Tensor (FP)",
+                  "unit": "%",
+                  "value": 0.0
+                },
+                {
+                  "body": "Pipe Utilization (% of active cycles)",
+                  "name": "Tensor (INT)",
+                  "unit": "%",
+                  "value": 0.0
+                },
+                {
+                  "body": "Pipe Utilization (% of active cycles)",
+                  "name": "TMA",
+                  "unit": "%",
+                  "value": 0.0
+                },
+                {
+                  "body": "Pipe Utilization (% of peak instructions executed over active cycles)",
+                  "name": "ALU",
+                  "unit": "%",
+                  "value": 33.21
+                },
+                {
+                  "body": "Pipe Utilization (% of peak instructions executed over active cycles)",
+                  "name": "LSU",
+                  "unit": "%",
+                  "value": 23.61
+                },
+                {
+                  "body": "Pipe Utilization (% of peak instructions executed over active cycles)",
+                  "name": "XU",
+                  "unit": "%",
+                  "value": 19.28
+                },
+                {
+                  "body": "Pipe Utilization (% of peak instructions executed over active cycles)",
+                  "name": "ADU",
+                  "unit": "%",
+                  "value": 18.66
+                },
+                {
+                  "body": "Pipe Utilization (% of peak instructions executed over active cycles)",
+                  "name": "FMA",
+                  "unit": "%",
+                  "value": 12.35
+                },
+                {
+                  "body": "Pipe Utilization (% of peak instructions executed over active cycles)",
+                  "name": "CBU",
+                  "unit": "%",
+                  "value": 5.34
+                },
+                {
+                  "body": "Pipe Utilization (% of peak instructions executed over active cycles)",
+                  "name": "FMA (FP16)",
+                  "unit": "%",
+                  "value": 2.09
+                },
+                {
+                  "body": "Pipe Utilization (% of peak instructions executed over active cycles)",
+                  "name": "Uniform",
+                  "unit": "%",
+                  "value": 0.32
+                },
+                {
+                  "body": "Pipe Utilization (% of peak instructions executed over active cycles)",
+                  "name": "FP64",
+                  "unit": "%",
+                  "value": 0.0
+                },
+                {
+                  "body": "Pipe Utilization (% of peak instructions executed over active cycles)",
+                  "name": "FP64 (DMMA)",
+                  "unit": "%",
+                  "value": 0.0
+                },
+                {
+                  "body": "Pipe Utilization (% of peak instructions executed over active cycles)",
+                  "name": "FP64 (FP64)",
+                  "unit": "%",
+                  "value": 0.0
+                },
+                {
+                  "body": "Pipe Utilization (% of peak instructions executed over active cycles)",
+                  "name": "Tensor (FP)",
+                  "unit": "%",
+                  "value": 0.0
+                },
+                {
+                  "body": "Pipe Utilization (% of peak instructions executed over active cycles)",
+                  "name": "Tensor (INT)",
+                  "unit": "%",
+                  "value": 0.0
+                },
+                {
+                  "body": "Pipe Utilization (% of peak instructions executed over active cycles)",
+                  "name": "TEX",
+                  "unit": "%",
+                  "value": 0.0
+                },
+                {
+                  "body": "Pipe Utilization (% of peak instructions executed over active cycles)",
+                  "name": "TMA",
+                  "unit": "%",
+                  "value": 0.0
+                },
+                {
+                  "body": "Pipe Utilization (% of peak instructions executed over active cycles)",
+                  "name": "WorkID/CLC",
+                  "unit": "%",
+                  "value": 0.0
+                }
+              ],
+              "LaunchStats": [
+                {
+                  "name": "Block Size",
+                  "unit": "",
+                  "value": 128.0
+                },
+                {
+                  "name": "Cluster Scheduling Policy",
+                  "unit": "",
+                  "value": "PolicySpread"
+                },
+                {
+                  "name": "Cluster Size",
+                  "unit": "",
+                  "value": 0.0
+                },
+                {
+                  "name": "Function Cache Configuration",
+                  "unit": "",
+                  "value": "CachePreferNone"
+                },
+                {
+                  "name": "Grid Size",
+                  "unit": "",
+                  "value": 3584.0
+                },
+                {
+                  "name": "Preferred Cluster Size",
+                  "unit": "",
+                  "value": 0.0
+                },
+                {
+                  "name": "Registers Per Thread",
+                  "unit": "register/thread",
+                  "value": 29.0
+                },
+                {
+                  "name": "Shared Memory Configuration Size",
+                  "unit": "byte",
+                  "value": 32768.0
+                },
+                {
+                  "name": "Driver Shared Memory Per Block",
+                  "unit": "byte/block",
+                  "value": 1024.0
+                },
+                {
+                  "name": "Dynamic Shared Memory Per Block",
+                  "unit": "byte/block",
+                  "value": 0.0
+                },
+                {
+                  "name": "Static Shared Memory Per Block",
+                  "unit": "byte/block",
+                  "value": 0.0
+                },
+                {
+                  "name": "# SMs",
+                  "unit": "SM",
+                  "value": 48.0
+                },
+                {
+                  "name": "Stack Size",
+                  "unit": "",
+                  "value": 1024.0
+                },
+                {
+                  "name": "Threads",
+                  "unit": "thread",
+                  "value": 458752.0
+                },
+                {
+                  "name": "# TPCs",
+                  "unit": "",
+                  "value": 24.0
+                },
+                {
+                  "name": "Enabled TPC IDs",
+                  "unit": "",
+                  "value": "all"
+                },
+                {
+                  "name": "Uses Green Context",
+                  "unit": "",
+                  "value": 0.0
+                },
+                {
+                  "name": "Waves Per SM",
+                  "unit": "",
+                  "value": 6.22
+                },
+                {
+                  "name": "Theoretical Occupancy",
+                  "unit": "%",
+                  "value": 100.0
+                },
+                {
+                  "name": "Achieved Occupancy",
+                  "unit": "%",
+                  "value": 79.43
+                },
+                {
+                  "body": "WorkID/CLC Info",
+                  "name": "WorkId/CLC Requests Granted",
+                  "unit": "",
+                  "value": 0.0
+                },
+                {
+                  "body": "WorkID/CLC Info",
+                  "name": "WorkId/CLC Requests Granted",
+                  "unit": "",
+                  "value": 0.0
+                },
+                {
+                  "body": "WorkID/CLC Info",
+                  "name": "WorkId/CLC Requests Granted",
+                  "unit": "",
+                  "value": 0.0
+                },
+                {
+                  "body": "WorkID/CLC Info",
+                  "name": "WorkId/CLC Requests Granted",
+                  "unit": "",
+                  "value": 0.0
+                },
+                {
+                  "body": "WorkID/CLC Info",
+                  "name": "WorkId/CLC Requests Granted as CTAs",
+                  "unit": "block",
+                  "value": 0.0
+                },
+                {
+                  "body": "WorkID/CLC Info",
+                  "name": "WorkId/CLC Requests Granted as CTAs",
+                  "unit": "block",
+                  "value": 0.0
+                },
+                {
+                  "body": "WorkID/CLC Info",
+                  "name": "WorkId/CLC Requests Granted as CTAs",
+                  "unit": "block",
+                  "value": 0.0
+                },
+                {
+                  "body": "WorkID/CLC Info",
+                  "name": "WorkId/CLC Requests Granted as CTAs",
+                  "unit": "block",
+                  "value": 0.0
+                },
+                {
+                  "body": "WorkID/CLC Info",
+                  "name": "WorkId/CLC Requests",
+                  "unit": "",
+                  "value": 0.0
+                },
+                {
+                  "body": "WorkID/CLC Info",
+                  "name": "WorkId/CLC Requests",
+                  "unit": "",
+                  "value": 0.0
+                },
+                {
+                  "body": "WorkID/CLC Info",
+                  "name": "WorkId/CLC Requests",
+                  "unit": "",
+                  "value": 0.0
+                },
+                {
+                  "body": "WorkID/CLC Info",
+                  "name": "WorkId/CLC Requests",
+                  "unit": "",
+                  "value": 0.0
+                }
+              ],
+              "MemoryWorkloadAnalysis": [
+                {
+                  "name": "Local Memory Spilling Requests",
+                  "unit": "",
+                  "value": 0.0
+                },
+                {
+                  "name": "Local Memory Spilling Request Overhead",
+                  "unit": "%",
+                  "value": null
+                },
+                {
+                  "name": "Mem Busy",
+                  "unit": "%",
+                  "value": 16.77
+                },
+                {
+                  "name": "Max Bandwidth",
+                  "unit": "%",
+                  "value": 18.02
+                },
+                {
+                  "name": "Instructions Executed",
+                  "unit": "inst",
+                  "value": 3354624.0
+                },
+                {
+                  "name": "L1/TEX Hit Rate",
+                  "unit": "%",
+                  "value": 15.98
+                },
+                {
+                  "name": "L2 Persisting Size",
+                  "unit": "byte",
+                  "value": 4718592.0
+                },
+                {
+                  "name": "L2 Compression Success Rate",
+                  "unit": "%",
+                  "value": 0.0
+                },
+                {
+                  "name": "L2 Compression Ratio",
+                  "unit": "",
+                  "value": 0.0
+                },
+                {
+                  "name": "L2 Compression Input Sectors",
+                  "unit": "sector",
+                  "value": 0.0
+                },
+                {
+                  "name": "L2 Hit Rate",
+                  "unit": "%",
+                  "value": 33.98
+                },
+                {
+                  "name": "Mem Pipes Busy",
+                  "unit": "%",
+                  "value": 16.45
+                }
+              ],
+              "Occupancy": [
+                {
+                  "name": "Max Active Clusters",
+                  "unit": "cluster",
+                  "value": 0.0
+                },
+                {
+                  "name": "Max Cluster Size",
+                  "unit": "block",
+                  "value": 8.0
+                },
+                {
+                  "name": "Overall GPU Occupancy",
+                  "unit": "%",
+                  "value": 0.0
+                },
+                {
+                  "name": "Cluster Occupancy",
+                  "unit": "%",
+                  "value": 0.0
+                },
+                {
+                  "name": "Block Limit Barriers",
+                  "unit": "block",
+                  "value": 24.0
+                },
+                {
+                  "name": "Block Limit SM",
+                  "unit": "block",
+                  "value": 24.0
+                },
+                {
+                  "name": "Block Limit Registers",
+                  "unit": "block",
+                  "value": 16.0
+                },
+                {
+                  "name": "Block Limit Shared Mem",
+                  "unit": "block",
+                  "value": 32.0
+                },
+                {
+                  "name": "Block Limit Warps",
+                  "unit": "block",
+                  "value": 12.0
+                },
+                {
+                  "name": "Theoretical Active Warps per SM",
+                  "unit": "warp",
+                  "value": 48.0
+                },
+                {
+                  "name": "Theoretical Occupancy",
+                  "unit": "%",
+                  "value": 100.0
+                },
+                {
+                  "name": "Achieved Occupancy",
+                  "unit": "%",
+                  "value": 79.43
+                },
+                {
+                  "name": "Achieved Active Warps Per SM",
+                  "unit": "warp",
+                  "value": 38.12
+                },
+                {
+                  "name": "Theoretical Warps Per Scheduler",
+                  "unit": "warp",
+                  "value": 12.0
+                },
+                {
+                  "name": "GPU Maximum Warps Per Scheduler",
+                  "unit": "warp",
+                  "value": 12.0
+                },
+                {
+                  "body": "Impact of Varying Register Count Per Thread",
+                  "name": "% Occupancy Per Register Count",
+                  "unit": "%/register",
+                  "value": "10876 (100; 100; 100; 100; 100; 100; 100; 100; 100; 100; 100; 100; 100; 100; 100; 100; 100; 100; 100; 100; 100; 100; 100; 100; 100; 100; 100; 100; 100; 100; 100; 100; 100; 100; 100; 100; 100; 100; 100; 100; 100; 83; 83; 83; 83; 83; 83; 83; 83; 75; 75; 75; 75; 75; 75; 75; 75; 66; 66; 66; 66; 66; 66; 66; 66; 58; 58; 58; 58; 58; 58; 58; 58; 50; 50; 50; 50; 50; 50; 50; 50; 41; 41; 41; 41; 41; 41; 41; 41; 41; 41; 41; 41; 41; 41; 41; 41; 33; 33; 33; 33; 33; 33; 33; 33; 33; 33; 33; 33; 33; 33; 33; 33; 33; 33; 33; 33; 33; 33; 33; 33; 33; 33; 33; 33; 33; 33; 33; 33; 25; 25; 25; 25; 25; 25; 25; 25; 25; 25; 25; 25; 25; 25; 25; 25; 25; 25; 25; 25; 25; 25; 25; 25; 25; 25; 25; 25; 25; 25; 25; 25; 25; 25; 25; 25; 25; 25; 25; 25; 16; 16; 16; 16; 16; 16; 16; 16; 16; 16; 16; 16; 16; 16; 16; 16; 16; 16; 16; 16; 16; 16; 16; 16; 16; 16; 16; 16; 16; 16; 16; 16; 16; 16; 16; 16; 16; 16; 16; 16; 16; 16; 16; 16; 16; 16; 16; 16; 16; 16; 16; 16; 16; 16; 16; 16; 16; 16; 16; 16; 16; 16; 16; 16; 16; 16; 16; 16; 16; 16; 16; 16; 16; 16; 16; 16; 16; 16; 16; 16; 16; 16; 16; 16; 16; 16; 16; 16)"
+                },
+                {
+                  "body": "Impact of Varying Register Count Per Thread",
+                  "name": "Registers Per Thread",
+                  "unit": "register/thread",
+                  "value": 29.0
+                },
+                {
+                  "body": "Impact of Varying Block Size",
+                  "name": "% Occupancy Per Block Size",
+                  "unit": "%",
+                  "value": "5270 (50; 50; 50; 100; 100; 100; 100; 100; 100; 93; 93; 100; 100; 87; 87; 100; 100; 93; 93; 83; 83; 91; 91; 100; 100; 81; 81; 87; 87; 93; 93; 100; 100; 70; 70; 75; 75; 79; 79; 83; 83; 87; 87; 91; 91; 95; 95; 100; 100; 52; 52; 54; 54; 56; 56; 58; 58; 60; 60; 62; 62; 64; 64; 66; 66)"
+                },
+                {
+                  "body": "Impact of Varying Block Size",
+                  "name": "Block Size",
+                  "unit": "",
+                  "value": 128.0
+                },
+                {
+                  "body": "Impact of Varying Shared Memory Usage Per Block",
+                  "name": "% Occupancy Per Shared Mem Size",
+                  "unit": "%/byte",
+                  "value": "1959 (100; 100; 100; 100; 100; 100; 83; 75; 66; 58; 50; 41; 41; 33; 33; 33; 33; 25; 25; 25; 25; 25; 16; 16; 16; 16; 16; 16; 16; 16; 16; 16; 16; 8; 8; 8; 8; 8; 8; 8; 8; 8; 8; 8; 8; 8; 8; 8; 8; 8; 8; 8; 8; 8; 8; 8; 8; 8; 8; 8; 8; 8; 8; 8; 8; 8; 8; 8; 8; 8; 8; 8; 8; 8; 8; 8; 8; 8; 8; 8; 8; 8; 8; 8; 8; 8; 8; 8; 8; 8; 8; 8; 8; 8; 8; 8; 8; 0; 0; 0; 0; 0; 0; 0; 0; 0; 0; 0; 0; 0; 0; 0; 0; 0; 0; 0; 0; 0; 0; 0; 0; 0; 0; 0; 0; 0; 0; 0; 0; 0; 0; 0; 0; 0; 0; 0; 0; 0; 0; 0; 0; 0; 0; 0; 0; 0; 0; 0; 0; 0; 0; 0; 0; 0; 0; 0; 0; 0; 0; 0; 0; 0; 0; 0; 0; 0; 0; 0; 0; 0; 0; 0; 0; 0; 0; 0; 0; 0; 0; 0; 0; 0; 0; 0; 0; 0; 0; 0; 0; 0; 0; 0; 0; 0; 0; 0; 0; 0; 0; 0)"
+                },
+                {
+                  "body": "Impact of Varying Shared Memory Usage Per Block",
+                  "name": "Shared Memory Per Block",
+                  "unit": "byte/block",
+                  "value": 1024.0
+                },
+                {
+                  "body": "Impact of Varying Block Barriers",
+                  "name": "% Occupancy Per Block Barriers Size",
+                  "unit": "",
+                  "value": "692 (100; 100; 100; 66; 50; 33; 33; 25; 25; 16; 16; 16; 16; 8; 8; 8; 8; 8; 8; 8; 8; 8; 8; 8; 8; 0; 0; 0; 0; 0; 0; 0; 0; 0; 0; 0; 0; 0; 0; 0; 0; 0; 0; 0; 0; 0; 0; 0; 0)"
+                },
+                {
+                  "body": "Impact of Varying Block Barriers",
+                  "name": "Block Barrier Count",
+                  "unit": "",
+                  "value": 0.0
+                },
+                {
+                  "body": "Impact of Varying Cluster Size",
+                  "name": "Cluster Size",
+                  "unit": "",
+                  "value": 0.0
+                },
+                {
+                  "body": "Impact of Varying Cluster Size",
+                  "name": "Active Clusters",
+                  "unit": "",
+                  "value": 0.0
+                },
+                {
+                  "body": "Impact of Varying Register Count Per Thread",
+                  "name": "# Warps Per Register Count",
+                  "unit": "",
+                  "value": "5264 (48; 48; 48; 48; 48; 48; 48; 48; 48; 48; 48; 48; 48; 48; 48; 48; 48; 48; 48; 48; 48; 48; 48; 48; 48; 48; 48; 48; 48; 48; 48; 48; 48; 48; 48; 48; 48; 48; 48; 48; 48; 40; 40; 40; 40; 40; 40; 40; 40; 36; 36; 36; 36; 36; 36; 36; 36; 32; 32; 32; 32; 32; 32; 32; 32; 28; 28; 28; 28; 28; 28; 28; 28; 24; 24; 24; 24; 24; 24; 24; 24; 20; 20; 20; 20; 20; 20; 20; 20; 20; 20; 20; 20; 20; 20; 20; 20; 16; 16; 16; 16; 16; 16; 16; 16; 16; 16; 16; 16; 16; 16; 16; 16; 16; 16; 16; 16; 16; 16; 16; 16; 16; 16; 16; 16; 16; 16; 16; 16; 12; 12; 12; 12; 12; 12; 12; 12; 12; 12; 12; 12; 12; 12; 12; 12; 12; 12; 12; 12; 12; 12; 12; 12; 12; 12; 12; 12; 12; 12; 12; 12; 12; 12; 12; 12; 12; 12; 12; 12; 8; 8; 8; 8; 8; 8; 8; 8; 8; 8; 8; 8; 8; 8; 8; 8; 8; 8; 8; 8; 8; 8; 8; 8; 8; 8; 8; 8; 8; 8; 8; 8; 8; 8; 8; 8; 8; 8; 8; 8; 8; 8; 8; 8; 8; 8; 8; 8; 8; 8; 8; 8; 8; 8; 8; 8; 8; 8; 8; 8; 8; 8; 8; 8; 8; 8; 8; 8; 8; 8; 8; 8; 8; 8; 8; 8; 8; 8; 8; 8; 8; 8; 8; 8; 8; 8; 8; 8)"
+                },
+                {
+                  "body": "Impact of Varying Register Count Per Thread",
+                  "name": "Registers Per Thread",
+                  "unit": "register/thread",
+                  "value": 29.0
+                },
+                {
+                  "body": "Impact of Varying Block Size",
+                  "name": "Block Size",
+                  "unit": "",
+                  "value": 128.0
+                },
+                {
+                  "body": "Impact of Varying Block Size",
+                  "name": "# Warps Per Block Size",
+                  "unit": "",
+                  "value": "2540 (24; 24; 24; 48; 48; 48; 48; 48; 48; 45; 45; 48; 48; 42; 42; 48; 48; 45; 45; 40; 40; 44; 44; 48; 48; 39; 39; 42; 42; 45; 45; 48; 48; 34; 34; 36; 36; 38; 38; 40; 40; 42; 42; 44; 44; 46; 46; 48; 48; 25; 25; 26; 26; 27; 27; 28; 28; 29; 29; 30; 30; 31; 31; 32; 32)"
+                },
+                {
+                  "body": "Impact of Varying Shared Memory Usage Per Block",
+                  "name": "# Warps Per Shared Mem Size",
+                  "unit": "",
+                  "value": "956 (48; 48; 48; 48; 48; 48; 40; 36; 32; 28; 24; 20; 20; 16; 16; 16; 16; 12; 12; 12; 12; 12; 8; 8; 8; 8; 8; 8; 8; 8; 8; 8; 8; 4; 4; 4; 4; 4; 4; 4; 4; 4; 4; 4; 4; 4; 4; 4; 4; 4; 4; 4; 4; 4; 4; 4; 4; 4; 4; 4; 4; 4; 4; 4; 4; 4; 4; 4; 4; 4; 4; 4; 4; 4; 4; 4; 4; 4; 4; 4; 4; 4; 4; 4; 4; 4; 4; 4; 4; 4; 4; 4; 4; 4; 4; 4; 4; 0; 0; 0; 0; 0; 0; 0; 0; 0; 0; 0; 0; 0; 0; 0; 0; 0; 0; 0; 0; 0; 0; 0; 0; 0; 0; 0; 0; 0; 0; 0; 0; 0; 0; 0; 0; 0; 0; 0; 0; 0; 0; 0; 0; 0; 0; 0; 0; 0; 0; 0; 0; 0; 0; 0; 0; 0; 0; 0; 0; 0; 0; 0; 0; 0; 0; 0; 0; 0; 0; 0; 0; 0; 0; 0; 0; 0; 0; 0; 0; 0; 0; 0; 0; 0; 0; 0; 0; 0; 0; 0; 0; 0; 0; 0; 0; 0; 0; 0; 0; 0; 0; 0)"
+                },
+                {
+                  "body": "Impact of Varying Shared Memory Usage Per Block",
+                  "name": "Shared Memory Per Block",
+                  "unit": "byte/block",
+                  "value": 1024.0
+                },
+                {
+                  "body": "Impact of Varying Block Barriers",
+                  "name": "Block Barrier Count",
+                  "unit": "",
+                  "value": 0.0
+                },
+                {
+                  "body": "Impact of Varying Block Barriers",
+                  "name": "# Warps Per Block Barriers Size",
+                  "unit": "",
+                  "value": "336 (48; 48; 48; 32; 24; 16; 16; 12; 12; 8; 8; 8; 8; 4; 4; 4; 4; 4; 4; 4; 4; 4; 4; 4; 4; 0; 0; 0; 0; 0; 0; 0; 0; 0; 0; 0; 0; 0; 0; 0; 0; 0; 0; 0; 0; 0; 0; 0; 0)"
+                },
+                {
+                  "body": "Impact of Varying Cluster Size",
+                  "name": "Cluster Size",
+                  "unit": "",
+                  "value": 0.0
+                },
+                {
+                  "body": "Impact of Varying Cluster Size",
+                  "name": "Active Clusters",
+                  "unit": "",
+                  "value": 0.0
+                }
+              ],
+              "SchedulerStats": [
+                {
+                  "name": "One or More Eligible",
+                  "unit": "%",
+                  "value": 67.13
+                },
+                {
+                  "name": "Issued Warp Per Scheduler",
+                  "unit": "",
+                  "value": 0.67
+                },
+                {
+                  "name": "No Eligible",
+                  "unit": "%",
+                  "value": 32.87
+                },
+                {
+                  "name": "Theoretical Active Warps Per Scheduler",
+                  "unit": "warp",
+                  "value": 12.0
+                },
+                {
+                  "name": "Active Warps Per Scheduler",
+                  "unit": "warp",
+                  "value": 10.86
+                },
+                {
+                  "name": "Eligible Warps Per Scheduler",
+                  "unit": "warp",
+                  "value": 2.04
+                },
+                {
+                  "body": "Warps Per Scheduler",
+                  "name": "Issued Warp Per Scheduler",
+                  "unit": "",
+                  "value": 0.67
+                },
+                {
+                  "body": "Warps Per Scheduler",
+                  "name": "Theoretical Warps Per Scheduler",
+                  "unit": "warp",
+                  "value": 12.0
+                },
+                {
+                  "body": "Warps Per Scheduler",
+                  "name": "GPU Maximum Warps Per Scheduler",
+                  "unit": "warp",
+                  "value": 12.0
+                },
+                {
+                  "body": "Warps Per Scheduler",
+                  "name": "Active Warps Per Scheduler",
+                  "unit": "warp",
+                  "value": 10.86
+                },
+                {
+                  "body": "Warps Per Scheduler",
+                  "name": "Eligible Warps Per Scheduler",
+                  "unit": "warp",
+                  "value": 2.04
+                }
+              ],
+              "SpeedOfLight": [
+                {
+                  "name": "SM Frequency",
+                  "unit": "hz",
+                  "value": 2093983413.88
+                },
+                {
+                  "name": "Elapsed Cycles",
+                  "unit": "cycle",
+                  "value": 38151.0
+                },
+                {
+                  "name": "Memory Throughput",
+                  "unit": "%",
+                  "value": 18.02
+                },
+                {
+                  "name": "Duration",
+                  "unit": "ns",
+                  "value": 18208.0
+                },
+                {
+                  "name": "L1/TEX Cache Throughput",
+                  "unit": "%",
+                  "value": 23.61
+                },
+                {
+                  "name": "Waves Per SM",
+                  "unit": "",
+                  "value": 6.22
+                },
+                {
+                  "name": "L2 Cache Throughput",
+                  "unit": "%",
+                  "value": 18.02
+                },
+                {
+                  "name": "SM Active Cycles",
+                  "unit": "cycle",
+                  "value": 26560.15
+                },
+                {
+                  "name": "Compute (SM) Throughput",
+                  "unit": "%",
+                  "value": 45.83
+                },
+                {
+                  "body": "GPU Throughput",
+                  "name": "Memory [%]",
+                  "unit": "%",
+                  "value": 18.02
+                },
+                {
+                  "body": "GPU Throughput",
+                  "name": "Compute (SM) [%]",
+                  "unit": "%",
+                  "value": 45.83
+                },
+                {
+                  "body": "Compute Throughput Breakdown",
+                  "name": "SM: Inst Executed",
+                  "unit": "%",
+                  "value": 45.83
+                },
+                {
+                  "body": "Compute Throughput Breakdown",
+                  "name": "SM: Issue Active",
+                  "unit": "%",
+                  "value": 45.83
+                },
+                {
+                  "body": "Compute Throughput Breakdown",
+                  "name": "SM: Pipe Aluheavy Cycles Active",
+                  "unit": "%",
+                  "value": 29.9
+                },
+                {
+                  "body": "Compute Throughput Breakdown",
+                  "name": "SM: Pipe Fmaheavy Cycles Active",
+                  "unit": "%",
+                  "value": 28.51
+                },
+                {
+                  "body": "Compute Throughput Breakdown",
+                  "name": "SM: Inst Executed Pipe Lsu",
+                  "unit": "%",
+                  "value": 16.45
+                },
+                {
+                  "body": "Compute Throughput Breakdown",
+                  "name": "SM: Inst Executed Pipe Cbu Pred On Any",
+                  "unit": "%",
+                  "value": 14.88
+                },
+                {
+                  "body": "Compute Throughput Breakdown",
+                  "name": "SM: Inst Executed Pipe Xu",
+                  "unit": "%",
+                  "value": 13.43
+                },
+                {
+                  "body": "Compute Throughput Breakdown",
+                  "name": "SM: Inst Executed Pipe Adu",
+                  "unit": "%",
+                  "value": 13.0
+                },
+                {
+                  "body": "Compute Throughput Breakdown",
+                  "name": "SM: Mio Inst Issued",
+                  "unit": "%",
+                  "value": 9.82
+                },
+                {
+                  "body": "Compute Throughput Breakdown",
+                  "name": "SM: Pipe Fma Cycles Active",
+                  "unit": "%",
+                  "value": 9.39
+                },
+                {
+                  "body": "Compute Throughput Breakdown",
+                  "name": "SM: Mio Pq Read Cycles Active",
+                  "unit": "%",
+                  "value": 8.17
+                },
+                {
+                  "body": "Compute Throughput Breakdown",
+                  "name": "SM: Mio Pq Write Cycles Active",
+                  "unit": "%",
+                  "value": 8.17
+                },
+                {
+                  "body": "Compute Throughput Breakdown",
+                  "name": "IDC: Request Cycles Active",
+                  "unit": "%",
+                  "value": 5.61
+                },
+                {
+                  "body": "Compute Throughput Breakdown",
+                  "name": "SM: Mio2rf Writeback Active",
+                  "unit": "%",
+                  "value": 3.13
+                },
+                {
+                  "body": "Compute Throughput Breakdown",
+                  "name": "SM: Memory Throughput Internal Activity",
+                  "unit": "%",
+                  "value": 2.35
+                },
+                {
+                  "body": "Compute Throughput Breakdown",
+                  "name": "SM: Inst Executed Pipe Uniform",
+                  "unit": "%",
+                  "value": 0.22
+                },
+                {
+                  "body": "Compute Throughput Breakdown",
+                  "name": "SM: Inst Executed Pipe Ipa",
+                  "unit": "%",
+                  "value": 0.0
+                },
+                {
+                  "body": "Compute Throughput Breakdown",
+                  "name": "SM: Inst Executed Pipe Tex",
+                  "unit": "%",
+                  "value": 0.0
+                },
+                {
+                  "body": "Compute Throughput Breakdown",
+                  "name": "SM: Instruction Throughput Internal Activity",
+                  "unit": "%",
+                  "value": 0.0
+                },
+                {
+                  "body": "Compute Throughput Breakdown",
+                  "name": "SM: Pipe Fp64 Cycles Active",
+                  "unit": "%",
+                  "value": 0.0
+                },
+                {
+                  "body": "Compute Throughput Breakdown",
+                  "name": "SM: Pipe Tensor Cycles Active",
+                  "unit": "%",
+                  "value": 0.0
+                },
+                {
+                  "body": "Compute Throughput Breakdown",
+                  "name": "SM: Pipe Tma Cycles Active",
+                  "unit": "%",
+                  "value": 0.0
+                },
+                {
+                  "body": "Memory Throughput Breakdown",
+                  "name": "L2: Xbar2lts Cycles Active",
+                  "unit": "%",
+                  "value": 18.02
+                },
+                {
+                  "body": "Memory Throughput Breakdown",
+                  "name": "L2: T Sectors",
+                  "unit": "%",
+                  "value": 16.77
+                },
+                {
+                  "body": "Memory Throughput Breakdown",
+                  "name": "L1: Lsuin Requests",
+                  "unit": "%",
+                  "value": 16.45
+                },
+                {
+                  "body": "Memory Throughput Breakdown",
+                  "name": "L2: D Sectors",
+                  "unit": "%",
+                  "value": 11.35
+                },
+                {
+                  "body": "Memory Throughput Breakdown",
+                  "name": "GPU: Compute Memory Access Throughput Internal Activity",
+                  "unit": "%",
+                  "value": 10.51
+                },
+                {
+                  "body": "Memory Throughput Breakdown",
+                  "name": "L2: Lts2xbar Cycles Active",
+                  "unit": "%",
+                  "value": 10.33
+                },
+                {
+                  "body": "Memory Throughput Breakdown",
+                  "name": "L2: T Tag Requests",
+                  "unit": "%",
+                  "value": 9.94
+                },
+                {
+                  "body": "Memory Throughput Breakdown",
+                  "name": "L1: Data Pipe Lsu Wavefronts",
+                  "unit": "%",
+                  "value": 9.39
+                },
+                {
+                  "body": "Memory Throughput Breakdown",
+                  "name": "L1: Lsu Writeback Active",
+                  "unit": "%",
+                  "value": 7.44
+                },
+                {
+                  "body": "Memory Throughput Breakdown",
+                  "name": "L1: M Xbar2l1tex Read Sectors",
+                  "unit": "%",
+                  "value": 6.23
+                },
+                {
+                  "body": "Memory Throughput Breakdown",
+                  "name": "L1: M L1tex2xbar Req Cycles Active",
+                  "unit": "%",
+                  "value": 4.7
+                },
+                {
+                  "body": "Memory Throughput Breakdown",
+                  "name": "L1: Data Bank Reads",
+                  "unit": "%",
+                  "value": 1.21
+                },
+                {
+                  "body": "Memory Throughput Breakdown",
+                  "name": "L1: Data Bank Writes",
+                  "unit": "%",
+                  "value": 1.18
+                },
+                {
+                  "body": "Memory Throughput Breakdown",
+                  "name": "L1: Texin Sm2tex Req Cycles Active",
+                  "unit": "%",
+                  "value": 0.02
+                },
+                {
+                  "body": "Memory Throughput Breakdown",
+                  "name": "GPU: Compute Memory Request Throughput Internal Activity",
+                  "unit": "%",
+                  "value": 0.0
+                },
+                {
+                  "body": "Memory Throughput Breakdown",
+                  "name": "L1: Data Pipe Tex Wavefronts",
+                  "unit": "%",
+                  "value": 0.0
+                },
+                {
+                  "body": "Memory Throughput Breakdown",
+                  "name": "L1: F Wavefronts",
+                  "unit": "%",
+                  "value": 0.0
+                },
+                {
+                  "body": "Memory Throughput Breakdown",
+                  "name": "L1: Tex Writeback Active",
+                  "unit": "%",
+                  "value": 0.0
+                },
+                {
+                  "body": "Memory Throughput Breakdown",
+                  "name": "L2: D Atomic Input Cycles Active",
+                  "unit": "%",
+                  "value": 0.0
+                },
+                {
+                  "body": "Memory Throughput Breakdown",
+                  "name": "L2: D Decomp Input Sectors",
+                  "unit": "%",
+                  "value": 0.0
+                }
+              ],
+              "WarpStateStats": [
+                {
+                  "name": "Warp Cycles Per Issued Instruction",
+                  "unit": "cycle",
+                  "value": 16.19
+                },
+                {
+                  "name": "Warp Cycles Per Executed Instruction",
+                  "unit": "cycle",
+                  "value": 16.19
+                },
+                {
+                  "name": "Issued Warp Per Scheduler",
+                  "unit": "",
+                  "value": 0.67
+                },
+                {
+                  "name": "Avg. Active Threads Per Warp",
+                  "unit": "",
+                  "value": 32.0
+                },
+                {
+                  "name": "Avg. Not Predicated Off Threads Per Warp",
+                  "unit": "",
+                  "value": 29.14
+                },
+                {
+                  "body": "Warp State (All Cycles)",
+                  "name": "Stall Long Scoreboard",
+                  "unit": "inst",
+                  "value": 5.87
+                },
+                {
+                  "body": "Warp State (All Cycles)",
+                  "name": "Stall Wait",
+                  "unit": "inst",
+                  "value": 2.27
+                },
+                {
+                  "body": "Warp State (All Cycles)",
+                  "name": "Stall Not Selected",
+                  "unit": "inst",
+                  "value": 1.84
+                },
+                {
+                  "body": "Warp State (All Cycles)",
+                  "name": "Stall Short Scoreboard",
+                  "unit": "inst",
+                  "value": 1.15
+                },
+                {
+                  "body": "Warp State (All Cycles)",
+                  "name": "Selected",
+                  "unit": "inst",
+                  "value": 1.0
+                },
+                {
+                  "body": "Warp State (All Cycles)",
+                  "name": "Stall Branch Resolving",
+                  "unit": "inst",
+                  "value": 0.71
+                },
+                {
+                  "body": "Warp State (All Cycles)",
+                  "name": "Stall No Instruction",
+                  "unit": "inst",
+                  "value": 0.6
+                },
+                {
+                  "body": "Warp State (All Cycles)",
+                  "name": "Stall Math Pipe Throttle",
+                  "unit": "inst",
+                  "value": 0.34
+                },
+                {
+                  "body": "Warp State (All Cycles)",
+                  "name": "Stall Dispatch Stall",
+                  "unit": "inst",
+                  "value": 0.2
+                },
+                {
+                  "body": "Warp State (All Cycles)",
+                  "name": "Stall Drain",
+                  "unit": "inst",
+                  "value": 0.13
+                },
+                {
+                  "body": "Warp State (All Cycles)",
+                  "name": "Stall MIO Throttle",
+                  "unit": "inst",
+                  "value": 0.13
+                },
+                {
+                  "body": "Warp State (All Cycles)",
+                  "name": "Stall Barrier",
+                  "unit": "inst",
+                  "value": 0.0
+                },
+                {
+                  "body": "Warp State (All Cycles)",
+                  "name": "Stall LG Throttle",
+                  "unit": "inst",
+                  "value": 0.0
+                },
+                {
+                  "body": "Warp State (All Cycles)",
+                  "name": "Stall Membar",
+                  "unit": "inst",
+                  "value": 0.0
+                },
+                {
+                  "body": "Warp State (All Cycles)",
+                  "name": "Stall Misc",
+                  "unit": "inst",
+                  "value": 0.0
+                },
+                {
+                  "body": "Warp State (All Cycles)",
+                  "name": "Stall Sleeping",
+                  "unit": "inst",
+                  "value": 0.0
+                },
+                {
+                  "body": "Warp State (All Cycles)",
+                  "name": "Stall Tex Throttle",
+                  "unit": "inst",
+                  "value": 0.0
+                }
+              ]
+            },
+            "status": "ok"
+          },
+          "point": {
+            "force-load-cache": "ca",
+            "force-store-cache": "wb"
+          },
+          "round": 1,
+          "runs_ms": [
+            0.016069158911705017,
+            0.014898782595992088
+          ],
+          "speedup": 1.0,
+          "stage": "ptxas",
+          "status": "ok"
+        },
+        {
+          "best_before_ms": 0.015454140491783619,
+          "config": {
+            "ptxas": {
+              "force-load-cache": "cg",
+              "force-store-cache": "cs",
+              "maxrregcount": null,
+              "opt-level": null,
+              "register-usage-level": null
+            },
+            "schedule": {
+              "auto_max_extent": null,
+              "auto_max_step": null,
+              "buffer_reuse": null,
+              "buffer_versions": null,
+              "coalesced_width": null,
+              "enable_async_copy": null,
+              "epilogue_fusion": null,
+              "gemm_warp_policy": null,
+              "hoist_invariant_load": null,
+              "layout_cost_model": null,
+              "loop_fusion": null,
+              "loop_interchange": null,
+              "per_buffer_cache_policy": null,
+              "pipeline_order": null,
+              "pipeline_stage": null,
+              "prefer_instruction": null,
+              "reduction_fusion": null,
+              "reuse_predicate": null,
+              "synchronization": null,
+              "tile_grouping": null,
+              "unroll_local_access": null
+            }
+          },
+          "decision": {
+            "explore": 0.15,
+            "focus": [],
+            "reason": "ca/wb 15.48 us did not improve despite eligible warps rising to 2.04; test a neighboring streaming policy.",
+            "space": {
+              "force-load-cache": [
+                "ca",
+                "cg",
+                "cs",
+                "lu"
+              ],
+              "force-store-cache": [
+                "wb",
+                "cg",
+                "cs"
+              ]
+            }
+          },
+          "error": null,
+          "experiment": 2,
+          "historical_best_ms": 0.015397677198052406,
+          "improved": true,
+          "kernels": [
+            "group_per_split_token_cast_to_fp8_kernel"
+          ],
+          "mean_ms": 0.015397677198052406,
+          "ncu": {
+            "launch": {
+              "Block Size": "(128, 1, 1)",
+              "Context": "1",
+              "Device": "0",
+              "Grid Size": "(224, 8, 2)",
+              "ID": "0",
+              "Kernel Name": "group_per_split_token_cast_to_fp8_kernel",
+              "Process ID": "2084437",
+              "Stream": "7"
+            },
+            "missing": [],
+            "rules": [
+              {
+                "description": "This workload exhibits low compute throughput and memory bandwidth utilization relative to the peak performance of this device. Achieved compute throughput and/or memory bandwidth below 60.0% of peak typically indicate latency issues. Look at Scheduler Statistics and Warp State Statistics for potential reasons.",
+                "name": "SOLBottleneck",
+                "section": "SpeedOfLight"
+              },
+              {
+                "description": "All compute pipelines are under-utilized. Either this workload is very small or it doesn't issue enough warps per scheduler. Check the Launch Statistics and Scheduler Statistics sections for further details.",
+                "name": "HighPipeUtilization",
+                "section": "ComputeWorkloadAnalysis"
+              },
+              {
+                "description": "Every scheduler is capable of issuing one instruction per cycle, but for this workload each scheduler only issues an instruction every 1.8 cycles. This might leave hardware resources underutilized and may lead to less optimal performance. Out of the maximum of 12 warps per scheduler, this workload allocates an average of 10.24 active warps per scheduler, but only an average of 1.63 warps were eligible per cycle. Eligible warps are the subset of active warps that are ready to issue their next instruction. Every cycle with no eligible warp results in no instruction being issued and the issue slot remains unused. To increase the number of eligible warps, avoid possible load imbalances due to highly different execution durations per warp. Reducing stalls indicated on the Warp State Statistics and Source Counters sections can help, too.",
+                "name": "IssueSlotUtilization",
+                "section": "SchedulerStats"
+              },
+              {
+                "description": "The optional metric smsp__pcsamp_sample_count could not be found. Collecting it as an additional metric could enable the rule to provide more guidance.",
+                "name": "CPIStall",
+                "section": "WarpStateStats"
+              },
+              {
+                "description": "On average, each warp of this workload spends 9.1 cycles being stalled waiting for a scoreboard dependency on a L1TEX (local, global, surface, texture) operation. Find the instruction producing the data being waited upon to identify the culprit. To reduce the number of cycles waiting on L1TEX data accesses verify the memory access patterns are optimal for the target architecture, attempt to increase cache hit rates by increasing data locality (coalescing), or by changing the cache configuration. Consider moving frequently used data to shared memory. This stall type represents about 50.1% of the total average of 18.2 cycles between issuing two instructions.",
+                "name": "CPIStall",
+                "section": "WarpStateStats"
+              },
+              {
+                "description": "Check the Warp Stall Sampling (All Samples) table for the top stall locations in your source based on sampling data. The Profiling Guide (https://docs.nvidia.com/nsight-compute/ProfilingGuide/index.html#metrics-reference) provides more details on each stall reason.",
+                "name": "CPIStall",
+                "section": "WarpStateStats"
+              },
+              {
+                "description": "The difference between calculated theoretical (100.0%) and measured achieved occupancy (81.6%) can be the result of warp scheduling overheads or workload imbalances during the kernel execution. Load imbalances can occur between warps within a block as well as across blocks of the same kernel. See the CUDA Best Practices Guide (https://docs.nvidia.com/cuda/cuda-c-best-practices-guide/index.html#occupancy) for more details on optimizing occupancy.",
+                "name": "AchievedOccupancy",
+                "section": "Occupancy"
+              }
+            ],
+            "sections": {
+              "ComputeWorkloadAnalysis": [
+                {
+                  "name": "Executed Ipc Active",
+                  "unit": "inst/cycle",
+                  "value": 2.54
+                },
+                {
+                  "name": "Executed Ipc Elapsed",
+                  "unit": "inst/cycle",
+                  "value": 1.47
+                },
+                {
+                  "name": "Issue Slots Busy",
+                  "unit": "%",
+                  "value": 36.78
+                },
+                {
+                  "name": "Issued Ipc Active",
+                  "unit": "inst/cycle",
+                  "value": 2.54
+                },
+                {
+                  "name": "Max. Issued Slots Busy",
+                  "unit": "%",
+                  "value": 39.18
+                },
+                {
+                  "name": "SM Busy",
+                  "unit": "%",
+                  "value": 36.78
+                },
+                {
+                  "body": "Pipe Utilization (% of elapsed cycles)",
+                  "name": "ALU",
+                  "unit": "%",
+                  "value": 19.13
+                },
+                {
+                  "body": "Pipe Utilization (% of elapsed cycles)",
+                  "name": "FMA",
+                  "unit": "%",
+                  "value": 7.56
+                },
+                {
+                  "body": "Pipe Utilization (% of elapsed cycles)",
+                  "name": "FP64",
+                  "unit": "%",
+                  "value": 0.0
+                },
+                {
+                  "body": "Pipe Utilization (% of elapsed cycles)",
+                  "name": "Tensor (All)",
+                  "unit": "%",
+                  "value": 0.0
+                },
+                {
+                  "body": "Pipe Utilization (% of elapsed cycles)",
+                  "name": "Tensor (FP)",
+                  "unit": "%",
+                  "value": 0.0
+                },
+                {
+                  "body": "Pipe Utilization (% of elapsed cycles)",
+                  "name": "Tensor (INT)",
+                  "unit": "%",
+                  "value": 0.0
+                },
+                {
+                  "body": "Pipe Utilization (% of elapsed cycles)",
+                  "name": "TMA",
+                  "unit": "%",
+                  "value": 0.0
+                },
+                {
+                  "body": "Pipe Utilization (% of peak instructions executed over elapsed cycles)",
+                  "name": "ALU",
+                  "unit": "%",
+                  "value": 18.57
+                },
+                {
+                  "body": "Pipe Utilization (% of peak instructions executed over elapsed cycles)",
+                  "name": "LSU",
+                  "unit": "%",
+                  "value": 13.2
+                },
+                {
+                  "body": "Pipe Utilization (% of peak instructions executed over elapsed cycles)",
+                  "name": "XU",
+                  "unit": "%",
+                  "value": 10.78
+                },
+                {
+                  "body": "Pipe Utilization (% of peak instructions executed over elapsed cycles)",
+                  "name": "ADU",
+                  "unit": "%",
+                  "value": 10.43
+                },
+                {
+                  "body": "Pipe Utilization (% of peak instructions executed over elapsed cycles)",
+                  "name": "FMA",
+                  "unit": "%",
+                  "value": 6.9
+                },
+                {
+                  "body": "Pipe Utilization (% of peak instructions executed over elapsed cycles)",
+                  "name": "CBU",
+                  "unit": "%",
+                  "value": 2.99
+                },
+                {
+                  "body": "Pipe Utilization (% of peak instructions executed over elapsed cycles)",
+                  "name": "FMA (FP16)",
+                  "unit": "%",
+                  "value": 1.17
+                },
+                {
+                  "body": "Pipe Utilization (% of peak instructions executed over elapsed cycles)",
+                  "name": "Uniform",
+                  "unit": "%",
+                  "value": 0.18
+                },
+                {
+                  "body": "Pipe Utilization (% of peak instructions executed over elapsed cycles)",
+                  "name": "FP64",
+                  "unit": "%",
+                  "value": 0.0
+                },
+                {
+                  "body": "Pipe Utilization (% of peak instructions executed over elapsed cycles)",
+                  "name": "FP64 (DMMA)",
+                  "unit": "%",
+                  "value": 0.0
+                },
+                {
+                  "body": "Pipe Utilization (% of peak instructions executed over elapsed cycles)",
+                  "name": "FP64 (FP64)",
+                  "unit": "%",
+                  "value": 0.0
+                },
+                {
+                  "body": "Pipe Utilization (% of peak instructions executed over elapsed cycles)",
+                  "name": "Tensor (FP)",
+                  "unit": "%",
+                  "value": 0.0
+                },
+                {
+                  "body": "Pipe Utilization (% of peak instructions executed over elapsed cycles)",
+                  "name": "Tensor (INT)",
+                  "unit": "%",
+                  "value": 0.0
+                },
+                {
+                  "body": "Pipe Utilization (% of peak instructions executed over elapsed cycles)",
+                  "name": "TEX",
+                  "unit": "%",
+                  "value": 0.0
+                },
+                {
+                  "body": "Pipe Utilization (% of peak instructions executed over elapsed cycles)",
+                  "name": "TMA",
+                  "unit": "%",
+                  "value": 0.0
+                },
+                {
+                  "body": "Pipe Utilization (% of peak instructions executed over elapsed cycles)",
+                  "name": "WorkID/CLC",
+                  "unit": "%",
+                  "value": 0.0
+                },
+                {
+                  "body": "Pipe Utilization (% of active cycles)",
+                  "name": "ALU",
+                  "unit": "%",
+                  "value": 32.98
+                },
+                {
+                  "body": "Pipe Utilization (% of active cycles)",
+                  "name": "FMA",
+                  "unit": "%",
+                  "value": 13.03
+                },
+                {
+                  "body": "Pipe Utilization (% of active cycles)",
+                  "name": "FP64",
+                  "unit": "%",
+                  "value": 0.0
+                },
+                {
+                  "body": "Pipe Utilization (% of active cycles)",
+                  "name": "Tensor (All)",
+                  "unit": "%",
+                  "value": 0.0
+                },
+                {
+                  "body": "Pipe Utilization (% of active cycles)",
+                  "name": "Tensor (FP)",
+                  "unit": "%",
+                  "value": 0.0
+                },
+                {
+                  "body": "Pipe Utilization (% of active cycles)",
+                  "name": "Tensor (INT)",
+                  "unit": "%",
+                  "value": 0.0
+                },
+                {
+                  "body": "Pipe Utilization (% of active cycles)",
+                  "name": "TMA",
+                  "unit": "%",
+                  "value": 0.0
+                },
+                {
+                  "body": "Pipe Utilization (% of peak instructions executed over active cycles)",
+                  "name": "ALU",
+                  "unit": "%",
+                  "value": 32.01
+                },
+                {
+                  "body": "Pipe Utilization (% of peak instructions executed over active cycles)",
+                  "name": "LSU",
+                  "unit": "%",
+                  "value": 22.76
+                },
+                {
+                  "body": "Pipe Utilization (% of peak instructions executed over active cycles)",
+                  "name": "XU",
+                  "unit": "%",
+                  "value": 18.58
+                },
+                {
+                  "body": "Pipe Utilization (% of peak instructions executed over active cycles)",
+                  "name": "ADU",
+                  "unit": "%",
+                  "value": 17.99
+                },
+                {
+                  "body": "Pipe Utilization (% of peak instructions executed over active cycles)",
+                  "name": "FMA",
+                  "unit": "%",
+                  "value": 11.9
+                },
+                {
+                  "body": "Pipe Utilization (% of peak instructions executed over active cycles)",
+                  "name": "CBU",
+                  "unit": "%",
+                  "value": 5.15
+                },
+                {
+                  "body": "Pipe Utilization (% of peak instructions executed over active cycles)",
+                  "name": "FMA (FP16)",
+                  "unit": "%",
+                  "value": 2.01
+                },
+                {
+                  "body": "Pipe Utilization (% of peak instructions executed over active cycles)",
+                  "name": "Uniform",
+                  "unit": "%",
+                  "value": 0.31
+                },
+                {
+                  "body": "Pipe Utilization (% of peak instructions executed over active cycles)",
+                  "name": "FP64",
+                  "unit": "%",
+                  "value": 0.0
+                },
+                {
+                  "body": "Pipe Utilization (% of peak instructions executed over active cycles)",
+                  "name": "FP64 (DMMA)",
+                  "unit": "%",
+                  "value": 0.0
+                },
+                {
+                  "body": "Pipe Utilization (% of peak instructions executed over active cycles)",
+                  "name": "FP64 (FP64)",
+                  "unit": "%",
+                  "value": 0.0
+                },
+                {
+                  "body": "Pipe Utilization (% of peak instructions executed over active cycles)",
+                  "name": "Tensor (FP)",
+                  "unit": "%",
+                  "value": 0.0
+                },
+                {
+                  "body": "Pipe Utilization (% of peak instructions executed over active cycles)",
+                  "name": "Tensor (INT)",
+                  "unit": "%",
+                  "value": 0.0
+                },
+                {
+                  "body": "Pipe Utilization (% of peak instructions executed over active cycles)",
+                  "name": "TEX",
+                  "unit": "%",
+                  "value": 0.0
+                },
+                {
+                  "body": "Pipe Utilization (% of peak instructions executed over active cycles)",
+                  "name": "TMA",
+                  "unit": "%",
+                  "value": 0.0
+                },
+                {
+                  "body": "Pipe Utilization (% of peak instructions executed over active cycles)",
+                  "name": "WorkID/CLC",
+                  "unit": "%",
+                  "value": 0.0
+                }
+              ],
+              "LaunchStats": [
+                {
+                  "name": "Block Size",
+                  "unit": "",
+                  "value": 128.0
+                },
+                {
+                  "name": "Cluster Scheduling Policy",
+                  "unit": "",
+                  "value": "PolicySpread"
+                },
+                {
+                  "name": "Cluster Size",
+                  "unit": "",
+                  "value": 0.0
+                },
+                {
+                  "name": "Function Cache Configuration",
+                  "unit": "",
+                  "value": "CachePreferNone"
+                },
+                {
+                  "name": "Grid Size",
+                  "unit": "",
+                  "value": 3584.0
+                },
+                {
+                  "name": "Preferred Cluster Size",
+                  "unit": "",
+                  "value": 0.0
+                },
+                {
+                  "name": "Registers Per Thread",
+                  "unit": "register/thread",
+                  "value": 29.0
+                },
+                {
+                  "name": "Shared Memory Configuration Size",
+                  "unit": "byte",
+                  "value": 32768.0
+                },
+                {
+                  "name": "Driver Shared Memory Per Block",
+                  "unit": "byte/block",
+                  "value": 1024.0
+                },
+                {
+                  "name": "Dynamic Shared Memory Per Block",
+                  "unit": "byte/block",
+                  "value": 0.0
+                },
+                {
+                  "name": "Static Shared Memory Per Block",
+                  "unit": "byte/block",
+                  "value": 0.0
+                },
+                {
+                  "name": "# SMs",
+                  "unit": "SM",
+                  "value": 48.0
+                },
+                {
+                  "name": "Stack Size",
+                  "unit": "",
+                  "value": 1024.0
+                },
+                {
+                  "name": "Threads",
+                  "unit": "thread",
+                  "value": 458752.0
+                },
+                {
+                  "name": "# TPCs",
+                  "unit": "",
+                  "value": 24.0
+                },
+                {
+                  "name": "Enabled TPC IDs",
+                  "unit": "",
+                  "value": "all"
+                },
+                {
+                  "name": "Uses Green Context",
+                  "unit": "",
+                  "value": 0.0
+                },
+                {
+                  "name": "Waves Per SM",
+                  "unit": "",
+                  "value": 6.22
+                },
+                {
+                  "name": "Theoretical Occupancy",
+                  "unit": "%",
+                  "value": 100.0
+                },
+                {
+                  "name": "Achieved Occupancy",
+                  "unit": "%",
+                  "value": 81.62
+                },
+                {
+                  "body": "WorkID/CLC Info",
+                  "name": "WorkId/CLC Requests Granted",
+                  "unit": "",
+                  "value": 0.0
+                },
+                {
+                  "body": "WorkID/CLC Info",
+                  "name": "WorkId/CLC Requests Granted",
+                  "unit": "",
+                  "value": 0.0
+                },
+                {
+                  "body": "WorkID/CLC Info",
+                  "name": "WorkId/CLC Requests Granted",
+                  "unit": "",
+                  "value": 0.0
+                },
+                {
+                  "body": "WorkID/CLC Info",
+                  "name": "WorkId/CLC Requests Granted",
+                  "unit": "",
+                  "value": 0.0
+                },
+                {
+                  "body": "WorkID/CLC Info",
+                  "name": "WorkId/CLC Requests Granted as CTAs",
+                  "unit": "block",
+                  "value": 0.0
+                },
+                {
+                  "body": "WorkID/CLC Info",
+                  "name": "WorkId/CLC Requests Granted as CTAs",
+                  "unit": "block",
+                  "value": 0.0
+                },
+                {
+                  "body": "WorkID/CLC Info",
+                  "name": "WorkId/CLC Requests Granted as CTAs",
+                  "unit": "block",
+                  "value": 0.0
+                },
+                {
+                  "body": "WorkID/CLC Info",
+                  "name": "WorkId/CLC Requests Granted as CTAs",
+                  "unit": "block",
+                  "value": 0.0
+                },
+                {
+                  "body": "WorkID/CLC Info",
+                  "name": "WorkId/CLC Requests",
+                  "unit": "",
+                  "value": 0.0
+                },
+                {
+                  "body": "WorkID/CLC Info",
+                  "name": "WorkId/CLC Requests",
+                  "unit": "",
+                  "value": 0.0
+                },
+                {
+                  "body": "WorkID/CLC Info",
+                  "name": "WorkId/CLC Requests",
+                  "unit": "",
+                  "value": 0.0
+                },
+                {
+                  "body": "WorkID/CLC Info",
+                  "name": "WorkId/CLC Requests",
+                  "unit": "",
+                  "value": 0.0
+                }
+              ],
+              "MemoryWorkloadAnalysis": [
+                {
+                  "name": "Local Memory Spilling Requests",
+                  "unit": "",
+                  "value": 0.0
+                },
+                {
+                  "name": "Local Memory Spilling Request Overhead",
+                  "unit": "%",
+                  "value": null
+                },
+                {
+                  "name": "Mem Busy",
+                  "unit": "%",
+                  "value": 13.57
+                },
+                {
+                  "name": "Max Bandwidth",
+                  "unit": "%",
+                  "value": 14.54
+                },
+                {
+                  "name": "Instructions Executed",
+                  "unit": "inst",
+                  "value": 3354624.0
+                },
+                {
+                  "name": "L1/TEX Hit Rate",
+                  "unit": "%",
+                  "value": 15.61
+                },
+                {
+                  "name": "L2 Persisting Size",
+                  "unit": "byte",
+                  "value": 4718592.0
+                },
+                {
+                  "name": "L2 Compression Success Rate",
+                  "unit": "%",
+                  "value": 0.0
+                },
+                {
+                  "name": "L2 Compression Ratio",
+                  "unit": "",
+                  "value": 0.0
+                },
+                {
+                  "name": "L2 Compression Input Sectors",
+                  "unit": "sector",
+                  "value": 0.0
+                },
+                {
+                  "name": "L2 Hit Rate",
+                  "unit": "%",
+                  "value": 34.16
+                },
+                {
+                  "name": "Mem Pipes Busy",
+                  "unit": "%",
+                  "value": 13.2
+                }
+              ],
+              "Occupancy": [
+                {
+                  "name": "Max Active Clusters",
+                  "unit": "cluster",
+                  "value": 0.0
+                },
+                {
+                  "name": "Max Cluster Size",
+                  "unit": "block",
+                  "value": 8.0
+                },
+                {
+                  "name": "Overall GPU Occupancy",
+                  "unit": "%",
+                  "value": 0.0
+                },
+                {
+                  "name": "Cluster Occupancy",
+                  "unit": "%",
+                  "value": 0.0
+                },
+                {
+                  "name": "Block Limit Barriers",
+                  "unit": "block",
+                  "value": 24.0
+                },
+                {
+                  "name": "Block Limit SM",
+                  "unit": "block",
+                  "value": 24.0
+                },
+                {
+                  "name": "Block Limit Registers",
+                  "unit": "block",
+                  "value": 16.0
+                },
+                {
+                  "name": "Block Limit Shared Mem",
+                  "unit": "block",
+                  "value": 32.0
+                },
+                {
+                  "name": "Block Limit Warps",
+                  "unit": "block",
+                  "value": 12.0
+                },
+                {
+                  "name": "Theoretical Active Warps per SM",
+                  "unit": "warp",
+                  "value": 48.0
+                },
+                {
+                  "name": "Theoretical Occupancy",
+                  "unit": "%",
+                  "value": 100.0
+                },
+                {
+                  "name": "Achieved Occupancy",
+                  "unit": "%",
+                  "value": 81.62
+                },
+                {
+                  "name": "Achieved Active Warps Per SM",
+                  "unit": "warp",
+                  "value": 39.18
+                },
+                {
+                  "name": "Theoretical Warps Per Scheduler",
+                  "unit": "warp",
+                  "value": 12.0
+                },
+                {
+                  "name": "GPU Maximum Warps Per Scheduler",
+                  "unit": "warp",
+                  "value": 12.0
+                },
+                {
+                  "body": "Impact of Varying Register Count Per Thread",
+                  "name": "% Occupancy Per Register Count",
+                  "unit": "%/register",
+                  "value": "10876 (100; 100; 100; 100; 100; 100; 100; 100; 100; 100; 100; 100; 100; 100; 100; 100; 100; 100; 100; 100; 100; 100; 100; 100; 100; 100; 100; 100; 100; 100; 100; 100; 100; 100; 100; 100; 100; 100; 100; 100; 100; 83; 83; 83; 83; 83; 83; 83; 83; 75; 75; 75; 75; 75; 75; 75; 75; 66; 66; 66; 66; 66; 66; 66; 66; 58; 58; 58; 58; 58; 58; 58; 58; 50; 50; 50; 50; 50; 50; 50; 50; 41; 41; 41; 41; 41; 41; 41; 41; 41; 41; 41; 41; 41; 41; 41; 41; 33; 33; 33; 33; 33; 33; 33; 33; 33; 33; 33; 33; 33; 33; 33; 33; 33; 33; 33; 33; 33; 33; 33; 33; 33; 33; 33; 33; 33; 33; 33; 33; 25; 25; 25; 25; 25; 25; 25; 25; 25; 25; 25; 25; 25; 25; 25; 25; 25; 25; 25; 25; 25; 25; 25; 25; 25; 25; 25; 25; 25; 25; 25; 25; 25; 25; 25; 25; 25; 25; 25; 25; 16; 16; 16; 16; 16; 16; 16; 16; 16; 16; 16; 16; 16; 16; 16; 16; 16; 16; 16; 16; 16; 16; 16; 16; 16; 16; 16; 16; 16; 16; 16; 16; 16; 16; 16; 16; 16; 16; 16; 16; 16; 16; 16; 16; 16; 16; 16; 16; 16; 16; 16; 16; 16; 16; 16; 16; 16; 16; 16; 16; 16; 16; 16; 16; 16; 16; 16; 16; 16; 16; 16; 16; 16; 16; 16; 16; 16; 16; 16; 16; 16; 16; 16; 16; 16; 16; 16; 16)"
+                },
+                {
+                  "body": "Impact of Varying Register Count Per Thread",
+                  "name": "Registers Per Thread",
+                  "unit": "register/thread",
+                  "value": 29.0
+                },
+                {
+                  "body": "Impact of Varying Block Size",
+                  "name": "% Occupancy Per Block Size",
+                  "unit": "%",
+                  "value": "5270 (50; 50; 50; 100; 100; 100; 100; 100; 100; 93; 93; 100; 100; 87; 87; 100; 100; 93; 93; 83; 83; 91; 91; 100; 100; 81; 81; 87; 87; 93; 93; 100; 100; 70; 70; 75; 75; 79; 79; 83; 83; 87; 87; 91; 91; 95; 95; 100; 100; 52; 52; 54; 54; 56; 56; 58; 58; 60; 60; 62; 62; 64; 64; 66; 66)"
+                },
+                {
+                  "body": "Impact of Varying Block Size",
+                  "name": "Block Size",
+                  "unit": "",
+                  "value": 128.0
+                },
+                {
+                  "body": "Impact of Varying Shared Memory Usage Per Block",
+                  "name": "% Occupancy Per Shared Mem Size",
+                  "unit": "%/byte",
+                  "value": "1959 (100; 100; 100; 100; 100; 100; 83; 75; 66; 58; 50; 41; 41; 33; 33; 33; 33; 25; 25; 25; 25; 25; 16; 16; 16; 16; 16; 16; 16; 16; 16; 16; 16; 8; 8; 8; 8; 8; 8; 8; 8; 8; 8; 8; 8; 8; 8; 8; 8; 8; 8; 8; 8; 8; 8; 8; 8; 8; 8; 8; 8; 8; 8; 8; 8; 8; 8; 8; 8; 8; 8; 8; 8; 8; 8; 8; 8; 8; 8; 8; 8; 8; 8; 8; 8; 8; 8; 8; 8; 8; 8; 8; 8; 8; 8; 8; 8; 0; 0; 0; 0; 0; 0; 0; 0; 0; 0; 0; 0; 0; 0; 0; 0; 0; 0; 0; 0; 0; 0; 0; 0; 0; 0; 0; 0; 0; 0; 0; 0; 0; 0; 0; 0; 0; 0; 0; 0; 0; 0; 0; 0; 0; 0; 0; 0; 0; 0; 0; 0; 0; 0; 0; 0; 0; 0; 0; 0; 0; 0; 0; 0; 0; 0; 0; 0; 0; 0; 0; 0; 0; 0; 0; 0; 0; 0; 0; 0; 0; 0; 0; 0; 0; 0; 0; 0; 0; 0; 0; 0; 0; 0; 0; 0; 0; 0; 0; 0; 0; 0; 0)"
+                },
+                {
+                  "body": "Impact of Varying Shared Memory Usage Per Block",
+                  "name": "Shared Memory Per Block",
+                  "unit": "byte/block",
+                  "value": 1024.0
+                },
+                {
+                  "body": "Impact of Varying Block Barriers",
+                  "name": "% Occupancy Per Block Barriers Size",
+                  "unit": "",
+                  "value": "692 (100; 100; 100; 66; 50; 33; 33; 25; 25; 16; 16; 16; 16; 8; 8; 8; 8; 8; 8; 8; 8; 8; 8; 8; 8; 0; 0; 0; 0; 0; 0; 0; 0; 0; 0; 0; 0; 0; 0; 0; 0; 0; 0; 0; 0; 0; 0; 0; 0)"
+                },
+                {
+                  "body": "Impact of Varying Block Barriers",
+                  "name": "Block Barrier Count",
+                  "unit": "",
+                  "value": 0.0
+                },
+                {
+                  "body": "Impact of Varying Cluster Size",
+                  "name": "Cluster Size",
+                  "unit": "",
+                  "value": 0.0
+                },
+                {
+                  "body": "Impact of Varying Cluster Size",
+                  "name": "Active Clusters",
+                  "unit": "",
+                  "value": 0.0
+                },
+                {
+                  "body": "Impact of Varying Register Count Per Thread",
+                  "name": "# Warps Per Register Count",
+                  "unit": "",
+                  "value": "5264 (48; 48; 48; 48; 48; 48; 48; 48; 48; 48; 48; 48; 48; 48; 48; 48; 48; 48; 48; 48; 48; 48; 48; 48; 48; 48; 48; 48; 48; 48; 48; 48; 48; 48; 48; 48; 48; 48; 48; 48; 48; 40; 40; 40; 40; 40; 40; 40; 40; 36; 36; 36; 36; 36; 36; 36; 36; 32; 32; 32; 32; 32; 32; 32; 32; 28; 28; 28; 28; 28; 28; 28; 28; 24; 24; 24; 24; 24; 24; 24; 24; 20; 20; 20; 20; 20; 20; 20; 20; 20; 20; 20; 20; 20; 20; 20; 20; 16; 16; 16; 16; 16; 16; 16; 16; 16; 16; 16; 16; 16; 16; 16; 16; 16; 16; 16; 16; 16; 16; 16; 16; 16; 16; 16; 16; 16; 16; 16; 16; 12; 12; 12; 12; 12; 12; 12; 12; 12; 12; 12; 12; 12; 12; 12; 12; 12; 12; 12; 12; 12; 12; 12; 12; 12; 12; 12; 12; 12; 12; 12; 12; 12; 12; 12; 12; 12; 12; 12; 12; 8; 8; 8; 8; 8; 8; 8; 8; 8; 8; 8; 8; 8; 8; 8; 8; 8; 8; 8; 8; 8; 8; 8; 8; 8; 8; 8; 8; 8; 8; 8; 8; 8; 8; 8; 8; 8; 8; 8; 8; 8; 8; 8; 8; 8; 8; 8; 8; 8; 8; 8; 8; 8; 8; 8; 8; 8; 8; 8; 8; 8; 8; 8; 8; 8; 8; 8; 8; 8; 8; 8; 8; 8; 8; 8; 8; 8; 8; 8; 8; 8; 8; 8; 8; 8; 8; 8; 8)"
+                },
+                {
+                  "body": "Impact of Varying Register Count Per Thread",
+                  "name": "Registers Per Thread",
+                  "unit": "register/thread",
+                  "value": 29.0
+                },
+                {
+                  "body": "Impact of Varying Block Size",
+                  "name": "Block Size",
+                  "unit": "",
+                  "value": 128.0
+                },
+                {
+                  "body": "Impact of Varying Block Size",
+                  "name": "# Warps Per Block Size",
+                  "unit": "",
+                  "value": "2540 (24; 24; 24; 48; 48; 48; 48; 48; 48; 45; 45; 48; 48; 42; 42; 48; 48; 45; 45; 40; 40; 44; 44; 48; 48; 39; 39; 42; 42; 45; 45; 48; 48; 34; 34; 36; 36; 38; 38; 40; 40; 42; 42; 44; 44; 46; 46; 48; 48; 25; 25; 26; 26; 27; 27; 28; 28; 29; 29; 30; 30; 31; 31; 32; 32)"
+                },
+                {
+                  "body": "Impact of Varying Shared Memory Usage Per Block",
+                  "name": "# Warps Per Shared Mem Size",
+                  "unit": "",
+                  "value": "956 (48; 48; 48; 48; 48; 48; 40; 36; 32; 28; 24; 20; 20; 16; 16; 16; 16; 12; 12; 12; 12; 12; 8; 8; 8; 8; 8; 8; 8; 8; 8; 8; 8; 4; 4; 4; 4; 4; 4; 4; 4; 4; 4; 4; 4; 4; 4; 4; 4; 4; 4; 4; 4; 4; 4; 4; 4; 4; 4; 4; 4; 4; 4; 4; 4; 4; 4; 4; 4; 4; 4; 4; 4; 4; 4; 4; 4; 4; 4; 4; 4; 4; 4; 4; 4; 4; 4; 4; 4; 4; 4; 4; 4; 4; 4; 4; 4; 0; 0; 0; 0; 0; 0; 0; 0; 0; 0; 0; 0; 0; 0; 0; 0; 0; 0; 0; 0; 0; 0; 0; 0; 0; 0; 0; 0; 0; 0; 0; 0; 0; 0; 0; 0; 0; 0; 0; 0; 0; 0; 0; 0; 0; 0; 0; 0; 0; 0; 0; 0; 0; 0; 0; 0; 0; 0; 0; 0; 0; 0; 0; 0; 0; 0; 0; 0; 0; 0; 0; 0; 0; 0; 0; 0; 0; 0; 0; 0; 0; 0; 0; 0; 0; 0; 0; 0; 0; 0; 0; 0; 0; 0; 0; 0; 0; 0; 0; 0; 0; 0; 0)"
+                },
+                {
+                  "body": "Impact of Varying Shared Memory Usage Per Block",
+                  "name": "Shared Memory Per Block",
+                  "unit": "byte/block",
+                  "value": 1024.0
+                },
+                {
+                  "body": "Impact of Varying Block Barriers",
+                  "name": "Block Barrier Count",
+                  "unit": "",
+                  "value": 0.0
+                },
+                {
+                  "body": "Impact of Varying Block Barriers",
+                  "name": "# Warps Per Block Barriers Size",
+                  "unit": "",
+                  "value": "336 (48; 48; 48; 32; 24; 16; 16; 12; 12; 8; 8; 8; 8; 4; 4; 4; 4; 4; 4; 4; 4; 4; 4; 4; 4; 0; 0; 0; 0; 0; 0; 0; 0; 0; 0; 0; 0; 0; 0; 0; 0; 0; 0; 0; 0; 0; 0; 0; 0)"
+                },
+                {
+                  "body": "Impact of Varying Cluster Size",
+                  "name": "Cluster Size",
+                  "unit": "",
+                  "value": 0.0
+                },
+                {
+                  "body": "Impact of Varying Cluster Size",
+                  "name": "Active Clusters",
+                  "unit": "",
+                  "value": 0.0
+                }
+              ],
+              "SchedulerStats": [
+                {
+                  "name": "One or More Eligible",
+                  "unit": "%",
+                  "value": 56.29
+                },
+                {
+                  "name": "Issued Warp Per Scheduler",
+                  "unit": "",
+                  "value": 0.56
+                },
+                {
+                  "name": "No Eligible",
+                  "unit": "%",
+                  "value": 43.71
+                },
+                {
+                  "name": "Theoretical Active Warps Per Scheduler",
+                  "unit": "warp",
+                  "value": 12.0
+                },
+                {
+                  "name": "Active Warps Per Scheduler",
+                  "unit": "warp",
+                  "value": 10.24
+                },
+                {
+                  "name": "Eligible Warps Per Scheduler",
+                  "unit": "warp",
+                  "value": 1.63
+                },
+                {
+                  "body": "Warps Per Scheduler",
+                  "name": "Issued Warp Per Scheduler",
+                  "unit": "",
+                  "value": 0.56
+                },
+                {
+                  "body": "Warps Per Scheduler",
+                  "name": "Theoretical Warps Per Scheduler",
+                  "unit": "warp",
+                  "value": 12.0
+                },
+                {
+                  "body": "Warps Per Scheduler",
+                  "name": "GPU Maximum Warps Per Scheduler",
+                  "unit": "warp",
+                  "value": 12.0
+                },
+                {
+                  "body": "Warps Per Scheduler",
+                  "name": "Active Warps Per Scheduler",
+                  "unit": "warp",
+                  "value": 10.24
+                },
+                {
+                  "body": "Warps Per Scheduler",
+                  "name": "Eligible Warps Per Scheduler",
+                  "unit": "warp",
+                  "value": 1.63
+                }
+              ],
+              "SpeedOfLight": [
+                {
+                  "name": "SM Frequency",
+                  "unit": "hz",
+                  "value": 2099960219.24
+                },
+                {
+                  "name": "Elapsed Cycles",
+                  "unit": "cycle",
+                  "value": 47518.0
+                },
+                {
+                  "name": "Memory Throughput",
+                  "unit": "%",
+                  "value": 14.54
+                },
+                {
+                  "name": "Duration",
+                  "unit": "ns",
+                  "value": 22624.0
+                },
+                {
+                  "name": "L1/TEX Cache Throughput",
+                  "unit": "%",
+                  "value": 22.76
+                },
+                {
+                  "name": "Waves Per SM",
+                  "unit": "",
+                  "value": 6.22
+                },
+                {
+                  "name": "L2 Cache Throughput",
+                  "unit": "%",
+                  "value": 14.54
+                },
+                {
+                  "name": "SM Active Cycles",
+                  "unit": "cycle",
+                  "value": 27555.56
+                },
+                {
+                  "name": "Compute (SM) Throughput",
+                  "unit": "%",
+                  "value": 36.78
+                },
+                {
+                  "body": "GPU Throughput",
+                  "name": "Memory [%]",
+                  "unit": "%",
+                  "value": 14.54
+                },
+                {
+                  "body": "GPU Throughput",
+                  "name": "Compute (SM) [%]",
+                  "unit": "%",
+                  "value": 36.78
+                },
+                {
+                  "body": "Compute Throughput Breakdown",
+                  "name": "SM: Inst Executed",
+                  "unit": "%",
+                  "value": 36.78
+                },
+                {
+                  "body": "Compute Throughput Breakdown",
+                  "name": "SM: Issue Active",
+                  "unit": "%",
+                  "value": 36.78
+                },
+                {
+                  "body": "Compute Throughput Breakdown",
+                  "name": "SM: Pipe Aluheavy Cycles Active",
+                  "unit": "%",
+                  "value": 23.95
+                },
+                {
+                  "body": "Compute Throughput Breakdown",
+                  "name": "SM: Pipe Fmaheavy Cycles Active",
+                  "unit": "%",
+                  "value": 22.92
+                },
+                {
+                  "body": "Compute Throughput Breakdown",
+                  "name": "SM: Inst Executed Pipe Lsu",
+                  "unit": "%",
+                  "value": 13.2
+                },
+                {
+                  "body": "Compute Throughput Breakdown",
+                  "name": "SM: Inst Executed Pipe Cbu Pred On Any",
+                  "unit": "%",
+                  "value": 11.94
+                },
+                {
+                  "body": "Compute Throughput Breakdown",
+                  "name": "SM: Inst Executed Pipe Xu",
+                  "unit": "%",
+                  "value": 10.78
+                },
+                {
+                  "body": "Compute Throughput Breakdown",
+                  "name": "SM: Inst Executed Pipe Adu",
+                  "unit": "%",
+                  "value": 10.43
+                },
+                {
+                  "body": "Compute Throughput Breakdown",
+                  "name": "SM: Mio Inst Issued",
+                  "unit": "%",
+                  "value": 7.88
+                },
+                {
+                  "body": "Compute Throughput Breakdown",
+                  "name": "SM: Pipe Fma Cycles Active",
+                  "unit": "%",
+                  "value": 7.56
+                },
+                {
+                  "body": "Compute Throughput Breakdown",
+                  "name": "SM: Mio Pq Read Cycles Active",
+                  "unit": "%",
+                  "value": 6.56
+                },
+                {
+                  "body": "Compute Throughput Breakdown",
+                  "name": "SM: Mio Pq Write Cycles Active",
+                  "unit": "%",
+                  "value": 6.56
+                },
+                {
+                  "body": "Compute Throughput Breakdown",
+                  "name": "IDC: Request Cycles Active",
+                  "unit": "%",
+                  "value": 4.51
+                },
+                {
+                  "body": "Compute Throughput Breakdown",
+                  "name": "SM: Mio2rf Writeback Active",
+                  "unit": "%",
+                  "value": 2.51
+                },
+                {
+                  "body": "Compute Throughput Breakdown",
+                  "name": "SM: Memory Throughput Internal Activity",
+                  "unit": "%",
+                  "value": 1.89
+                },
+                {
+                  "body": "Compute Throughput Breakdown",
+                  "name": "SM: Inst Executed Pipe Uniform",
+                  "unit": "%",
+                  "value": 0.18
+                },
+                {
+                  "body": "Compute Throughput Breakdown",
+                  "name": "SM: Inst Executed Pipe Ipa",
+                  "unit": "%",
+                  "value": 0.0
+                },
+                {
+                  "body": "Compute Throughput Breakdown",
+                  "name": "SM: Inst Executed Pipe Tex",
+                  "unit": "%",
+                  "value": 0.0
+                },
+                {
+                  "body": "Compute Throughput Breakdown",
+                  "name": "SM: Instruction Throughput Internal Activity",
+                  "unit": "%",
+                  "value": 0.0
+                },
+                {
+                  "body": "Compute Throughput Breakdown",
+                  "name": "SM: Pipe Fp64 Cycles Active",
+                  "unit": "%",
+                  "value": 0.0
+                },
+                {
+                  "body": "Compute Throughput Breakdown",
+                  "name": "SM: Pipe Tensor Cycles Active",
+                  "unit": "%",
+                  "value": 0.0
+                },
+                {
+                  "body": "Compute Throughput Breakdown",
+                  "name": "SM: Pipe Tma Cycles Active",
+                  "unit": "%",
+                  "value": 0.0
+                },
+                {
+                  "body": "Memory Throughput Breakdown",
+                  "name": "L2: Xbar2lts Cycles Active",
+                  "unit": "%",
+                  "value": 14.54
+                },
+                {
+                  "body": "Memory Throughput Breakdown",
+                  "name": "L2: T Sectors",
+                  "unit": "%",
+                  "value": 13.57
+                },
+                {
+                  "body": "Memory Throughput Breakdown",
+                  "name": "L1: Lsuin Requests",
+                  "unit": "%",
+                  "value": 13.2
+                },
+                {
+                  "body": "Memory Throughput Breakdown",
+                  "name": "L2: D Sectors",
+                  "unit": "%",
+                  "value": 9.16
+                },
+                {
+                  "body": "Memory Throughput Breakdown",
+                  "name": "GPU: Compute Memory Access Throughput Internal Activity",
+                  "unit": "%",
+                  "value": 8.49
+                },
+                {
+                  "body": "Memory Throughput Breakdown",
+                  "name": "L2: Lts2xbar Cycles Active",
+                  "unit": "%",
+                  "value": 8.38
+                },
+                {
+                  "body": "Memory Throughput Breakdown",
+                  "name": "L2: T Tag Requests",
+                  "unit": "%",
+                  "value": 8.04
+                },
+                {
+                  "body": "Memory Throughput Breakdown",
+                  "name": "L1: Data Pipe Lsu Wavefronts",
+                  "unit": "%",
+                  "value": 7.59
+                },
+                {
+                  "body": "Memory Throughput Breakdown",
+                  "name": "L1: Lsu Writeback Active",
+                  "unit": "%",
+                  "value": 5.97
+                },
+                {
+                  "body": "Memory Throughput Breakdown",
+                  "name": "L1: M Xbar2l1tex Read Sectors",
+                  "unit": "%",
+                  "value": 5.03
+                },
+                {
+                  "body": "Memory Throughput Breakdown",
+                  "name": "L1: M L1tex2xbar Req Cycles Active",
+                  "unit": "%",
+                  "value": 3.78
+                },
+                {
+                  "body": "Memory Throughput Breakdown",
+                  "name": "L1: Data Bank Reads",
+                  "unit": "%",
+                  "value": 0.97
+                },
+                {
+                  "body": "Memory Throughput Breakdown",
+                  "name": "L1: Data Bank Writes",
+                  "unit": "%",
+                  "value": 0.95
+                },
+                {
+                  "body": "Memory Throughput Breakdown",
+                  "name": "L1: Texin Sm2tex Req Cycles Active",
+                  "unit": "%",
+                  "value": 0.02
+                },
+                {
+                  "body": "Memory Throughput Breakdown",
+                  "name": "GPU: Compute Memory Request Throughput Internal Activity",
+                  "unit": "%",
+                  "value": 0.0
+                },
+                {
+                  "body": "Memory Throughput Breakdown",
+                  "name": "L1: Data Pipe Tex Wavefronts",
+                  "unit": "%",
+                  "value": 0.0
+                },
+                {
+                  "body": "Memory Throughput Breakdown",
+                  "name": "L1: F Wavefronts",
+                  "unit": "%",
+                  "value": 0.0
+                },
+                {
+                  "body": "Memory Throughput Breakdown",
+                  "name": "L1: Tex Writeback Active",
+                  "unit": "%",
+                  "value": 0.0
+                },
+                {
+                  "body": "Memory Throughput Breakdown",
+                  "name": "L2: D Atomic Input Cycles Active",
+                  "unit": "%",
+                  "value": 0.0
+                },
+                {
+                  "body": "Memory Throughput Breakdown",
+                  "name": "L2: D Decomp Input Sectors",
+                  "unit": "%",
+                  "value": 0.0
+                }
+              ],
+              "WarpStateStats": [
+                {
+                  "name": "Warp Cycles Per Issued Instruction",
+                  "unit": "cycle",
+                  "value": 18.19
+                },
+                {
+                  "name": "Warp Cycles Per Executed Instruction",
+                  "unit": "cycle",
+                  "value": 18.19
+                },
+                {
+                  "name": "Issued Warp Per Scheduler",
+                  "unit": "",
+                  "value": 0.56
+                },
+                {
+                  "name": "Avg. Active Threads Per Warp",
+                  "unit": "",
+                  "value": 32.0
+                },
+                {
+                  "name": "Avg. Not Predicated Off Threads Per Warp",
+                  "unit": "",
+                  "value": 29.14
+                },
+                {
+                  "body": "Warp State (All Cycles)",
+                  "name": "Stall Long Scoreboard",
+                  "unit": "inst",
+                  "value": 9.12
+                },
+                {
+                  "body": "Warp State (All Cycles)",
+                  "name": "Stall Wait",
+                  "unit": "inst",
+                  "value": 2.27
+                },
+                {
+                  "body": "Warp State (All Cycles)",
+                  "name": "Stall Not Selected",
+                  "unit": "inst",
+                  "value": 1.93
+                },
+                {
+                  "body": "Warp State (All Cycles)",
+                  "name": "Stall Short Scoreboard",
+                  "unit": "inst",
+                  "value": 1.15
+                },
+                {
+                  "body": "Warp State (All Cycles)",
+                  "name": "Selected",
+                  "unit": "inst",
+                  "value": 1.0
+                },
+                {
+                  "body": "Warp State (All Cycles)",
+                  "name": "Stall Branch Resolving",
+                  "unit": "inst",
+                  "value": 0.71
+                },
+                {
+                  "body": "Warp State (All Cycles)",
+                  "name": "Stall No Instruction",
+                  "unit": "inst",
+                  "value": 0.63
+                },
+                {
+                  "body": "Warp State (All Cycles)",
+                  "name": "Stall Math Pipe Throttle",
+                  "unit": "inst",
+                  "value": 0.31
+                },
+                {
+                  "body": "Warp State (All Cycles)",
+                  "name": "Stall Dispatch Stall",
+                  "unit": "inst",
+                  "value": 0.22
+                },
+                {
+                  "body": "Warp State (All Cycles)",
+                  "name": "Stall Drain",
+                  "unit": "inst",
+                  "value": 0.13
+                },
+                {
+                  "body": "Warp State (All Cycles)",
+                  "name": "Stall MIO Throttle",
+                  "unit": "inst",
+                  "value": 0.13
+                },
+                {
+                  "body": "Warp State (All Cycles)",
+                  "name": "Stall Barrier",
+                  "unit": "inst",
+                  "value": 0.0
+                },
+                {
+                  "body": "Warp State (All Cycles)",
+                  "name": "Stall LG Throttle",
+                  "unit": "inst",
+                  "value": 0.0
+                },
+                {
+                  "body": "Warp State (All Cycles)",
+                  "name": "Stall Membar",
+                  "unit": "inst",
+                  "value": 0.0
+                },
+                {
+                  "body": "Warp State (All Cycles)",
+                  "name": "Stall Misc",
+                  "unit": "inst",
+                  "value": 0.0
+                },
+                {
+                  "body": "Warp State (All Cycles)",
+                  "name": "Stall Sleeping",
+                  "unit": "inst",
+                  "value": 0.0
+                },
+                {
+                  "body": "Warp State (All Cycles)",
+                  "name": "Stall Tex Throttle",
+                  "unit": "inst",
+                  "value": 0.0
+                }
+              ]
+            },
+            "status": "ok"
+          },
+          "point": {
+            "force-load-cache": "cg",
+            "force-store-cache": "cs"
+          },
+          "round": 2,
+          "runs_ms": [
+            0.016386408358812332,
+            0.01440894603729248
+          ],
+          "speedup": 1.003667000743356,
+          "stage": "ptxas",
+          "status": "ok"
+        }
+      ]
+    },
+    "schedule": {
+      "failed": 0,
+      "latency_reduction_pct": 0.0,
+      "rounds": 0,
+      "speedup": 1.0,
+      "trials": []
+    }
+  },
+  "result_path": "examples/autodial/results/group_cast_test_gb10.json",
+  "schema_version": 2,
+  "settings": {
+    "budget": 42,
+    "buffer_names": [
+      "X",
+      "batch_sizes",
+      "X_fp8",
+      "X_amax"
+    ],
+    "pipeline_length": 1,
+    "repeats": 2,
+    "seed": 731,
+    "timeout": 300.0
+  },
+  "status": "active",
+  "used": 2,
+  "wrapper": "examples/autodial/auto_group_cast_test_gb10.py"
+}

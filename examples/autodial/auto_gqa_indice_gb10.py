@@ -1,0 +1,90 @@
+"""AutoDial wrapper for examples/blocksparse_attention/example_tilelang_sparse_gqa_decode_varlen_indice.py."""
+
+import importlib.util
+import os
+import sys
+from pathlib import Path
+
+
+REPO_ROOT = Path(__file__).resolve().parents[2]
+SCRIPTS_DIR = REPO_ROOT / ".agents/skills/autodial-tuning/scripts"
+SOURCE_FILE = (REPO_ROOT / 'examples/blocksparse_attention/example_tilelang_sparse_gqa_decode_varlen_indice.py').resolve()
+OPERATOR = 'gqa_indice_gb10'
+ENTRYPOINT = 'run_regression_perf'
+PIPELINE_LENGTH = 2
+BUFFER_NAMES = ('Q', 'K', 'V', 'block_indices', 'cache_seqlens', 'Output')
+
+
+sys.path.insert(0, str(REPO_ROOT))
+sys.path.insert(1, str(SCRIPTS_DIR))
+_current_pythonpath = os.environ.get("PYTHONPATH")
+_pythonpath = [str(REPO_ROOT)]
+if _current_pythonpath:
+    _pythonpath.append(_current_pythonpath)
+os.environ["PYTHONPATH"] = os.pathsep.join(_pythonpath)
+
+
+def saved_config():
+    # AUTODIAL_CONFIG_START
+    config = {'pipeline': {'optimization': 'LowerSharedTmem,PlanAndUpdateBufferAllocationLocation,LowerSharedBarrier,FuseMBarrierArriveExpectTx,HoistGlobalBufferAllocations,LowerOpaqueBlock,Simplify,OptimizeScheduleLoops,NarrowDataType(32),FlattenBuffer,ConfigIndexBitwidth,TirSimplify,VectorizeLoop,TirSimplify,StorageRewrite,LoopUnswitching,TirSimplify,UnrollLoop,RenormalizeSplitPattern,TirSimplify,RemoveNoOp,HoistIfThenElse,VerifyMemory,AnnotateEntryFunc,InferFragment,LowerThreadAllreduce,LowerLDGSTG,LowerHopperIntrin,AnnotateDeviceRegions,SplitHostDevice'},
+     'ptxas': {'force-load-cache': None,
+               'force-store-cache': None,
+               'maxrregcount': 176,
+               'opt-level': None,
+               'register-usage-level': 10},
+     'schedule': {'auto_max_extent': None,
+                  'auto_max_step': 4,
+                  'buffer_reuse': 'off',
+                  'buffer_versions': None,
+                  'coalesced_width': None,
+                  'enable_async_copy': None,
+                  'epilogue_fusion': None,
+                  'gemm_warp_policy': None,
+                  'hoist_invariant_load': None,
+                  'layout_cost_model': None,
+                  'loop_fusion': None,
+                  'loop_interchange': None,
+                  'per_buffer_cache_policy': None,
+                  'pipeline_order': None,
+                  'pipeline_stage': None,
+                  'prefer_instruction': None,
+                  'reduction_fusion': None,
+                  'reuse_predicate': None,
+                  'synchronization': None,
+                  'tile_grouping': None,
+                  'unroll_local_access': False}}
+    # AUTODIAL_CONFIG_END
+    return config
+
+
+def _load_source():
+    sys.path.insert(0, str(REPO_ROOT))
+    sys.path.insert(1, str(SOURCE_FILE.parent))
+    spec = importlib.util.spec_from_file_location(f"autodial_source_{SOURCE_FILE.stem}", SOURCE_FILE)
+    if spec is None or spec.loader is None:
+        raise ImportError(f"Could not load operator source: {SOURCE_FILE}")
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+def main(dials=None):
+    from examples.autodial.checked_bench import checked_gqa
+
+    return checked_gqa(_load_source(), saved_config() if dials is None else dials)
+
+
+def _run_tuning():
+    from autodial import tune
+
+    tune(
+        OPERATOR,
+        Path(__file__).resolve(),
+        root=REPO_ROOT,
+        pipeline_length=PIPELINE_LENGTH,
+        buffer_names=BUFFER_NAMES,
+    )
+
+
+if __name__ == "__main__":
+    _run_tuning()
