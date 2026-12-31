@@ -80,7 +80,7 @@ def run_gemm(
         num_threads,
     )
 
-    kernel = tilelang.compile(program, out_idx=[2], pass_configs={"tl.num_stages": num_stages})
+    kernel = tilelang.compile(program, out_idx=[2])
     profiler = kernel.get_profiler()
 
     def ref_program(A, B):

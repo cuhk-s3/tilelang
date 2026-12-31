@@ -123,9 +123,21 @@ def test_agent_revisits_dials_profiles_only_valid_trials_and_respects_budget(mon
     assert baseline["used"] == 0 and profiles == [0]
     assert set(baseline["baseline"]["config"]) == {"ptxas", "schedule"}
     assert baseline["baseline"]["runs_ms"] == [10.0] * 3
+    choices = {
+        "auto_max_step": 48,
+        "auto_max_extent": 0,
+        "unroll_local_access": True,
+        "layout_cost_model": "io-aware",
+        "enable_async_copy": False,
+    }
+    assert all(baseline["baseline"]["config"]["schedule"][name] is None for name in choices)
     with pytest.raises(ValueError, match="pipeline_order"):
         step("schedule", {"pipeline_order": [[0, 1]]})
-    step("schedule", {"num_stages": [3]})
+    with pytest.raises(ValueError, match="auto_max_step"):
+        step("schedule", {"auto_max_step": [True]})
+    with pytest.raises(ValueError, match="num_stages"):
+        step("schedule", {"num_stages": [2]})
+    step("schedule", {name: [value] for name, value in {"buffer_versions": 3, **choices}.items()})
     step("ptxas", {"maxrregcount": [64]})
     with pytest.raises(ValueError, match="unsuccessful"):
         run("profile")
@@ -134,11 +146,11 @@ def test_agent_revisits_dials_profiles_only_valid_trials_and_respects_budget(mon
     step("ptxas", {"maxrregcount": [80]}, "--no-profile")
     assert profiles == [0, 1]
     run("profile")
-    record = step("schedule", {"num_stages": [3, 4]})
+    record = step("schedule", {"buffer_versions": [3, 4]})
     assert profiles == [0, 1, 3, 4]
     assert record["status"] == "finished"
     with pytest.raises(ValueError, match="finished"):
-        step("schedule", {"num_stages": [5]})
+        step("schedule", {"buffer_versions": [2]})
     assert record["best"]["speedup"] == 2.0
     phases = record["phases"]
     assert phases["schedule"]["rounds"] == 2
@@ -148,7 +160,8 @@ def test_agent_revisits_dials_profiles_only_valid_trials_and_respects_budget(mon
     assert phases["pipeline"]["rounds"] == 0
     saved = runpy.run_path(str(wrapper))["saved_config"]()
     assert saved == record["best"]["config"]
-    assert saved["schedule"]["num_stages"] == 4 and saved["ptxas"]["maxrregcount"] == 80
+    assert choices.items() <= saved["schedule"].items()
+    assert saved["schedule"]["buffer_versions"] == 4 and saved["ptxas"]["maxrregcount"] == 80
     assert saved["schedule"]["pipeline_stage"] is None
 
 
@@ -177,7 +190,7 @@ def test_ncu_requires_unambiguous_symbol_and_replays_the_validated_config(monkey
     monkeypatch.syspath_prepend(str(SCRIPTS))
     import ncu
 
-    measurement = {"status": "ok", "kernels": ["flash_bwd_prep_kernel", "flash_bwd_kernel"], "config": {"schedule": {"num_stages": 3}}}
+    measurement = {"status": "ok", "kernels": ["flash_bwd_prep_kernel", "flash_bwd_kernel"], "config": {"schedule": {"buffer_versions": 3}}}
     wrapper = tmp_path / "auto_flash.py"
     popen = MagicMock()
     monkeypatch.setattr(ncu.subprocess, "Popen", popen)

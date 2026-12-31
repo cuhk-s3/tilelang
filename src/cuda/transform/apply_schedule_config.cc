@@ -45,9 +45,7 @@ Optional<Integer> ReadIntegerConfig(const tvm::transform::PassContext &ctx,
 class ScheduleConfigApplier : public StmtExprMutator {
 public:
   explicit ScheduleConfigApplier(const tvm::transform::PassContext &ctx)
-      : num_stages_(ReadIntegerConfig(ctx, kScheduleNumStages, 0,
-                                      std::numeric_limits<int>::max())),
-        coalesced_width_(ReadIntegerConfig(ctx, kScheduleCoalescedWidth, 1,
+      : coalesced_width_(ReadIntegerConfig(ctx, kScheduleCoalescedWidth, 1,
                                            std::numeric_limits<int>::max())),
         gemm_warp_policy_(
             ReadIntegerConfig(ctx, kScheduleGemmWarpPolicy, 0, 2)),
@@ -84,7 +82,7 @@ public:
             << kSchedulePipelineStage << " requires nonnegative stage numbers";
         max_stage = std::max(max_stage, stage->value);
       }
-      num_stages_ = Integer(static_cast<int>(max_stage + 1));
+      pipeline_depth_ = Integer(static_cast<int>(max_stage + 1));
     }
     if (orders_.defined()) {
       const Array<Integer> &orders = orders_.value();
@@ -134,16 +132,9 @@ private:
     bool pipelined =
         annotations.count(attr::kPipelined) || annotations.count("num_stages");
     annotations.erase(attr::kPipelined);
-    if (pipelined && !HasExplicitPipelineSchedule(loop.get()) &&
-        !(manual_ws_ && (stages_.defined() || orders_.defined()))) {
-      if (num_stages_.defined()) {
-        if (num_stages_.value()->value == 0) {
-          annotations.erase("num_stages");
-        } else {
-          annotations.Set("num_stages", num_stages_.value());
-        }
-      }
+    if (pipelined && !manual_ws_ && !HasExplicitPipelineSchedule(loop.get())) {
       if (stages_.defined()) {
+        annotations.Set("num_stages", pipeline_depth_);
         annotations.Set(attr::kPipelineStageOverride, stages_.value());
       }
       if (orders_.defined()) {
@@ -232,7 +223,7 @@ private:
     return call;
   }
 
-  Optional<Integer> num_stages_;
+  Integer pipeline_depth_;
   Optional<Integer> coalesced_width_;
   Optional<Integer> gemm_warp_policy_;
   Optional<String> prefer_instruction_;

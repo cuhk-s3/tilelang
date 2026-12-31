@@ -47,7 +47,6 @@ static constexpr const char *kPtxasOptLevel = "tl.ptxas_opt_level";
 static constexpr const char *kPtxasMaxRRegCount = "tl.ptxas_maxrregcount";
 
 // CUDA scheduling options in tilelang.cuda.compile_options.schedule.
-static constexpr const char *kScheduleNumStages = "tl.num_stages";
 static constexpr const char *kScheduleCoalescedWidth = "tl.coalesced_width";
 static constexpr const char *kSchedulePreferInstruction =
     "tl.prefer_instruction";

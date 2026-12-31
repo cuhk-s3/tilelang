@@ -27,7 +27,6 @@ PTXAS_NAMES = (
     "maxrregcount",
 )
 SCHEDULE_NAMES = (
-    "num_stages",
     "coalesced_width",
     "prefer_instruction",
     "gemm_warp_policy",
@@ -44,6 +43,11 @@ SCHEDULE_NAMES = (
     "reduction_fusion",
     "buffer_versions",
     "per_buffer_cache_policy",
+    "auto_max_step",
+    "auto_max_extent",
+    "unroll_local_access",
+    "layout_cost_model",
+    "enable_async_copy",
 )
 STAGES = ("ptxas", "schedule", "pipeline")
 KNOWN_SOURCES = {
@@ -279,7 +283,6 @@ def _dimensions(stage: str, pipeline_length: int, buffer_names: tuple[str, ...],
     if stage != "schedule":
         raise ValueError(f"Unknown tuning stage: {stage}")
     return [
-        Dimension("num_stages", (1, 2, 3, 4, 5, 6)),
         Dimension("coalesced_width", (1, 2, 4, 8, 16, 32)),
         Dimension("prefer_instruction", ("sync", "cp_async", "tma")),
         Dimension("gemm_warp_policy", (0, 1, 2)),
@@ -296,6 +299,11 @@ def _dimensions(stage: str, pipeline_length: int, buffer_names: tuple[str, ...],
         Dimension("reduction_fusion", (False, True)),
         Dimension("buffer_versions", (1, 2, 3, 4)),
         Dimension("per_buffer_cache_policy", tuple(_cache_policy_values(buffer_names, seed=seed + 3))),
+        Dimension("auto_max_step", (0, 1, 2, 4, 8, 16, 32, 64, 128, 256, 512)),
+        Dimension("auto_max_extent", (0, 1, 2, 4, 8, 16, 32, 64, 128, 256)),
+        Dimension("unroll_local_access", (False, True)),
+        Dimension("layout_cost_model", ("register-count", "io-aware")),
+        Dimension("enable_async_copy", (False, True)),
     ]
 
 
@@ -317,6 +325,8 @@ def _search_space(stage, settings, space):
                 valid = isinstance(value, dict)
             elif name == "maxrregcount":
                 valid = type(value) is int and 1 <= value <= 255
+            elif name in ("auto_max_step", "auto_max_extent"):
+                valid = type(value) is int and 0 <= value < 2**31
             else:
                 valid = any(type(value) is type(option) and value == option for option in defaults[name])
             if not valid:
@@ -330,7 +340,8 @@ def _search_space(stage, settings, space):
 def _validate_config(config: dict[str, dict[str, Any]]) -> None:
     from tilelang.cuda.compile_options import merge_dials, ptxas, schedule
 
-    if set(ptxas.PTXAS_OPTIONS.values()) != set(PTXAS_NAMES) or set(schedule.SCHEDULE_OPTIONS.values()) != set(SCHEDULE_NAMES):
+    schedule_names = {name for names in schedule.SCHEDULE_OPTIONS.values() for name in (names if isinstance(names, tuple) else (names,))}
+    if set(ptxas.PTXAS_OPTIONS.values()) != set(PTXAS_NAMES) or schedule_names != set(SCHEDULE_NAMES):
         raise RuntimeError("TileLang compile-option schemas no longer match AutoDial")
     merged = merge_dials(config)
     ptxas.get_ptxas_options(merged)
@@ -413,7 +424,7 @@ def _candidate(record, args):
     fixed = record["best"]["config"]
     for item in history:
         config = item["config"]
-        point = {dial.name: config[stage][dial.name] for dial in dimensions}
+        point = {dial.name: config[stage].get(dial.name) for dial in dimensions}
         if config != {**fixed, stage: {**fixed[stage], **point}}:
             continue
         if all(point[dial.name] in dial.values for dial in dimensions):
@@ -559,8 +570,8 @@ def tune(operator, wrapper, *, root, pipeline_length, buffer_names, argv=None):
         if args.action == "status":
             _print_summary(record)
             return record
-        if set(record["phases"]) != set(STAGES):
-            raise ValueError("AutoDial tuning groups changed; back up the result before using start --restart")
+        if set(record["phases"]) != set(STAGES) or record["baseline"]["config"]["schedule"].keys() - set(SCHEDULE_NAMES):
+            raise ValueError("AutoDial tuning options changed; back up the result before using start --restart")
         settings = record["settings"]
         if settings["pipeline_length"] != pipeline_length or settings["buffer_names"] != list(buffer_names):
             raise ValueError("Wrapper search dimensions changed; do not mix tuning sessions")

@@ -25,27 +25,20 @@ def test_layout_selection_uses_compiler_defaults(monkeypatch):
     assert normalize_pass_configs(explicit)["tl.layout_cost_model"] == "register-count"
 
 
-def test_schedule_dials_reach_pass_context():
-    normalized = normalize_pass_configs(merge_dials({"schedule": {"num_stages": 3}}))
-    assert normalized["tl.num_stages"] == 3
-    with tvm.transform.PassContext(config=normalized):
-        config = tvm.transform.PassContext.current().config
-        assert int(config["tl.num_stages"]) == 3
-        assert get_schedule_options(config)["tl.num_stages"] == 3
-
-
 def test_explicit_schedule_config_overrides_dial():
-    config = {"tl.num_stages": 0}
-    assert merge_dials({"schedule": {"num_stages": 3}}, config)["tl.num_stages"] == 0
-    assert config == {"tl.num_stages": 0}
-    normalized = normalize_pass_configs({"tl.num_stages": None})
-    assert "tl.num_stages" not in normalized
+    config = {"tl.coalesced_width": 4, "tl.UnrollLoop": {"auto_max_extent": 0}}
+    dials = {"schedule": {"coalesced_width": 8, "auto_max_step": 64, "auto_max_extent": 4}}
+    merged = merge_dials(dials, config)
+    assert merged == {"tl.coalesced_width": 4, "tl.UnrollLoop": {"auto_max_step": 64, "auto_max_extent": 0}}
+    assert config == {"tl.coalesced_width": 4, "tl.UnrollLoop": {"auto_max_extent": 0}}
+    assert dials["schedule"]["auto_max_extent"] == 4
+    normalized = normalize_pass_configs({"tl.coalesced_width": None})
+    assert "tl.coalesced_width" not in normalized
     assert normalize_pass_configs(normalized) == normalized
 
 
 def test_schedule_choices_round_trip_through_pass_context():
     choices = {
-        "num_stages": 2,
         "coalesced_width": 8,
         "prefer_instruction": "sync",
         "gemm_warp_policy": 1,
@@ -62,14 +55,18 @@ def test_schedule_choices_round_trip_through_pass_context():
         "reduction_fusion": False,
         "buffer_versions": 3,
         "per_buffer_cache_policy": {"A": "evict_first", "B": "evict_last"},
+        "layout_cost_model": "io-aware",
+        "enable_async_copy": False,
     }
+    unroll = {"auto_max_step": 64, "auto_max_extent": 4, "unroll_local_access": True}
     explicit = {"tl.buffer_reuse": "standard", "tl.loop_fusion": False}
-    normalized = normalize_pass_configs(merge_dials({"schedule": choices}, explicit))
+    normalized = normalize_pass_configs(merge_dials({"schedule": {**choices, **unroll}}, explicit))
     with tvm.transform.PassContext(config=normalized) as ctx:
         options = get_schedule_options(ctx.config)
         expected = {f"tl.{name}": value for name, value in choices.items()}
         expected["tl.pipeline_stage"] = [0, 0, 1]
-        assert options == {**expected, **explicit}
+        assert options == {**expected, **explicit, "tl.UnrollLoop": unroll}
+        assert options["tl.enable_async_copy"] is False
 
 
 def test_cache_policy_snapshot():
@@ -110,6 +107,11 @@ def test_cache_policy_snapshot():
         {"tl.per_buffer_cache_policy": "evict_first"},
         {"tl.per_buffer_cache_policy": {" ": "evict_first"}},
         {"tl.per_buffer_cache_policy": {"A": "unknown"}},
+        {"tl.UnrollLoop": {"auto_max_step": -1}},
+        {"tl.UnrollLoop": {"auto_max_extent": 2**31}},
+        {"tl.UnrollLoop": {"unroll_local_access": "false"}},
+        {"tl.layout_cost_model": "unknown"},
+        {"tl.enable_async_copy": "false"},
     ],
 )
 def test_invalid_schedule_choices(config):
@@ -117,7 +119,7 @@ def test_invalid_schedule_choices(config):
         normalize_pass_configs(config)
 
 
-@pytest.mark.parametrize("stage, name", [("schedule", "num_stages"), ("ptxas", "opt-level")])
+@pytest.mark.parametrize("stage, name", [("schedule", "buffer_versions"), ("schedule", "auto_max_step"), ("ptxas", "opt-level")])
 def test_dials_change_tuning_cache_identity(stage, name):
     from tilelang.autotuner.param import CompileArgs
 

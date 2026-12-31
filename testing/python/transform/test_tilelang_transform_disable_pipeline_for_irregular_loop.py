@@ -207,7 +207,7 @@ def test_continue_in_pipelined_loop_not_warp_specialized():
     for exit_kind in ("continue", "break"):
         ir = _run_prologue(_make(exit_kind, "Pipelined"))
         assert not _is_warp_specialized(ir)
-        overridden = _run_prologue(_make(exit_kind, "Pipelined"), pass_config={"tl.num_stages": 3})
+        overridden = _run_prologue(_make(exit_kind, "Pipelined"), pass_config={"tl.pipeline_stage": [0, 0, 1]})
         assert not _is_warp_specialized(overridden)
 
 

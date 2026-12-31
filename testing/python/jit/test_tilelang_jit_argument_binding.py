@@ -69,7 +69,7 @@ def test_jit_snapshots_dials_per_wrapper():
     assert first.pass_configs == {"tl.pipeline_order": [0, 1], "tl.ptxas_opt_level": 0}
     assert second.pass_configs == {"tl.pipeline_order": [1, 0], "tl.ptxas_opt_level": 2}
     assert not _lazy_kernel_factory.pass_configs
-    empty = {"schedule": {"num_stages": None}, "ptxas": {}, "pipeline": {"optimization": None}}
+    empty = {"schedule": {"auto_max_step": None}, "ptxas": {}, "pipeline": {"optimization": None}}
     assert not tilelang.jit(dials=empty)(original).pass_configs
 
 
@@ -79,7 +79,7 @@ def test_jit_snapshots_dials_per_wrapper():
         ([], TypeError, "dials"),
         ({"tir": {}}, ValueError, "Unknown dials stage 'tir'"),
         ({"schedule": False}, TypeError, "schedule"),
-        ({"schedule": {"num_stage": 3}}, ValueError, "num_stage"),
+        ({"schedule": {"num_stages": 3}}, ValueError, "num_stages"),
         ({"ptxas": {"opt_level": 2}}, ValueError, "opt_level"),
         ({"pipeline": []}, TypeError, "pipeline"),
         ({"pipeline": {"unknown": "Simplify"}}, ValueError, "unknown"),
@@ -96,10 +96,12 @@ def test_invalid_jit_dials(dials, error, match):
         tilelang.jit(dials=dials)(_lazy_kernel_factory.func.orig_func)
 
 
-@pytest.mark.parametrize("key", ["tl.pipeline_order", "tl.ptxas_opt_level", "tl.pipeline"])
+@pytest.mark.parametrize(
+    "key", ["tl.pipeline_order", "tl.UnrollLoop", "tl.layout_cost_model", "tl.enable_async_copy", "tl.ptxas_opt_level", "tl.pipeline"]
+)
 def test_lazy_jit_tracks_effective_compile_options(monkeypatch, key):
     dials = {
-        "schedule": {"pipeline_order": [0, 1]},
+        "schedule": {"pipeline_order": [0, 1], "auto_max_step": 64, "layout_cost_model": "io-aware", "enable_async_copy": False},
         "ptxas": {"opt-level": 1},
         "pipeline": {"epilogue": "Simplify"},
     }

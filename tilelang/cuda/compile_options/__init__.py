@@ -25,15 +25,20 @@ def merge_dials(dials: Mapping[str, Mapping[str, Any]], pass_configs: Mapping[st
         if stage == "pipeline":
             configs[PassConfigKey.TL_PIPELINE.value] = remaining
             continue
-        for key, name in schemas[stage].items():
-            value = remaining.pop(name, None)
-            if value is not None:
-                configs[key] = value
+        for key, names in schemas[stage].items():
+            if isinstance(names, tuple):
+                fields = {name: value for name in names if (value := remaining.pop(name, None)) is not None}
+                if fields:
+                    configs[key] = fields
+            else:
+                value = remaining.pop(names, None)
+                if value is not None:
+                    configs[key] = value
         if remaining:
             raise ValueError(f"Unknown option in dials.{stage}: {next(iter(remaining))!r}")
 
     for key, value in (pass_configs or {}).items():
-        if key == PassConfigKey.TL_PIPELINE and key in configs and isinstance(value, Mapping):
+        if key in (PassConfigKey.TL_PIPELINE, "tl.UnrollLoop") and key in configs and isinstance(value, Mapping):
             configs[key].update(value)
         else:
             configs[key] = value

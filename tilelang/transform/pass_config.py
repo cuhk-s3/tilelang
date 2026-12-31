@@ -47,7 +47,6 @@ class PassConfigKey(StrEnum):
     """Enable Ascend auto scheduling. Default: True."""
 
     # CUDA scheduling overrides managed by cuda.compile_options.schedule.
-    TL_NUM_STAGES = "tl.num_stages"
     TL_COALESCED_WIDTH = "tl.coalesced_width"
     TL_PREFER_INSTRUCTION = "tl.prefer_instruction"
     TL_GEMM_WARP_POLICY = "tl.gemm_warp_policy"

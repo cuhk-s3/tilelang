@@ -8,10 +8,9 @@ from typing import Any
 
 from tilelang.instrumentation import PassInstrumentationTool, current_compile_pass_instrumentation, register_pass_instrumentation_tool
 
-SCHEDULE_OPTIONS = {
+SCHEDULE_OPTIONS: dict[str, str | tuple[str, ...]] = {
     f"tl.{name}": name
     for name in (
-        "num_stages",
         "coalesced_width",
         "prefer_instruction",
         "gemm_warp_policy",
@@ -28,8 +27,11 @@ SCHEDULE_OPTIONS = {
         "reduction_fusion",
         "buffer_versions",
         "per_buffer_cache_policy",
+        "layout_cost_model",
+        "enable_async_copy",
     )
 }
+SCHEDULE_OPTIONS["tl.UnrollLoop"] = ("auto_max_step", "auto_max_extent", "unroll_local_access")
 LOOP_REWRITE_OPTIONS = (
     "tl.loop_interchange",
     "tl.hoist_invariant_load",
@@ -66,6 +68,26 @@ def _pipeline_values(key: str, values: Sequence[int]) -> list[int]:
     return result
 
 
+def _unroll_options(value: Any, names: tuple[str, ...]) -> dict[str, int | bool]:
+    """Snapshot a nested pass config or the corresponding TVM PassContext attributes."""
+    fields = dict(value) if isinstance(value, Mapping) else {name: getattr(value, name) for name in names}
+    result = {}
+    for name, field in fields.items():
+        if field is None:
+            continue
+        scalar = getattr(field, "value", field)
+        if name not in names:
+            raise ValueError(f"Unknown option in tl.UnrollLoop: {name!r}")
+        if name == "unroll_local_access":
+            if type(scalar) not in (int, bool) or scalar not in (0, 1):
+                raise ValueError(f"tl.UnrollLoop.{name} requires a boolean")
+            scalar = bool(scalar)
+        elif type(scalar) is not int or getattr(field, "dtype", None) == "bool" or not 0 <= scalar < 2**31:
+            raise ValueError(f"tl.UnrollLoop.{name} requires a nonnegative 32-bit integer")
+        result[name] = scalar
+    return result
+
+
 def get_schedule_options(pass_configs: Mapping[str, Any] | None = None) -> dict[str, Any]:
     """Validate and snapshot per-compilation scheduling options.
 
@@ -83,6 +105,9 @@ def get_schedule_options(pass_configs: Mapping[str, Any] | None = None) -> dict[
         value = cfg.get(key)
         if value is None:
             continue
+        if isinstance(name, tuple):
+            options[key] = _unroll_options(value, name)
+            continue
         if name in ("pipeline_stage", "pipeline_order"):
             options[key] = _pipeline_values(key, value)
             continue
@@ -90,7 +115,7 @@ def get_schedule_options(pass_configs: Mapping[str, Any] | None = None) -> dict[
             options[key] = _cache_policies(key, value)
             continue
         scalar = getattr(value, "value", value)
-        if key in LOOP_REWRITE_OPTIONS or name == "reuse_predicate":
+        if key in LOOP_REWRITE_OPTIONS or name in ("reuse_predicate", "enable_async_copy"):
             # PassContext returns Bool as an IntImm with dtype bool.
             if getattr(value, "dtype", None) == "bool":
                 scalar = bool(scalar)
@@ -104,6 +129,8 @@ def get_schedule_options(pass_configs: Mapping[str, Any] | None = None) -> dict[
             raise ValueError("tl.synchronization must be 'auto', 'conservative' or 'deduplicate'")
         if name == "buffer_reuse" and scalar not in ("off", "standard", "aggressive"):
             raise ValueError("tl.buffer_reuse must be 'off', 'standard' or 'aggressive'")
+        if name == "layout_cost_model" and scalar not in ("register-count", "io-aware"):
+            raise ValueError("tl.layout_cost_model must be 'register-count' or 'io-aware'")
         options[key] = scalar
     if (
         "tl.pipeline_stage" in options

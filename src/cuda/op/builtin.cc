@@ -31,7 +31,6 @@ TVM_REGISTER_PASS_CONFIG_OPTION(kPtxasForceStoreCache, ffi::String);
 TVM_REGISTER_PASS_CONFIG_OPTION(kPtxasOptLevel, Integer);
 TVM_REGISTER_PASS_CONFIG_OPTION(kPtxasMaxRRegCount, Integer);
 
-TVM_REGISTER_PASS_CONFIG_OPTION(kScheduleNumStages, Integer);
 TVM_REGISTER_PASS_CONFIG_OPTION(kScheduleCoalescedWidth, Integer);
 TVM_REGISTER_PASS_CONFIG_OPTION(kSchedulePreferInstruction, ffi::String);
 TVM_REGISTER_PASS_CONFIG_OPTION(kScheduleGemmWarpPolicy, Integer);

@@ -20,7 +20,7 @@ wrapper=examples/autodial/auto_gemm_ncu.py
 python "$wrapper" start --budget 80
 ```
 
-`start` checks the environment, benchmarks all 22 PTXAS and Schedule dials at `None` with the default compiler pipeline, then profiles the successful baseline. It does **not** propose a candidate. The default is three independent runs averaged, a 300-second timeout per run or NCU invocation, and a safety ceiling of 100 candidate attempts across **all** groups. Configure with `--repeats`, `--timeout`, `--budget`, `--seed`. Respect the user's budget. Baseline and NCU replays do not count; failed trials do. A failed baseline stops the session. `status` reads the existing record without measuring. Do not use `start --restart` unless replacing that record is intended. Never mix results across changed sources, shapes, hardware or builds.
+`start` checks the environment, benchmarks all 21 Schedule and 5 PTXAS dials at `None` with the default compiler pipeline, then profiles the successful baseline. It does **not** propose a candidate. The default is three independent runs averaged, a 300-second timeout per run or NCU invocation, and a safety ceiling of 100 candidate attempts across **all** groups. Configure with `--repeats`, `--timeout`, `--budget`, `--seed`. Respect the user's budget. Baseline and NCU replays do not count; failed trials do. A failed baseline stops the session. `status` reads the existing record without measuring. Do not use `start --restart` unless replacing that record is intended. Never mix results across changed sources, shapes, hardware or builds.
 
 ## Identify the kernel and read the evidence
 
@@ -38,14 +38,15 @@ Compare `runs_ms`, `mean_ms`, best-so-far changes, failures and NCU deltas acros
 |---|---|
 | `SpeedOfLight`: SM vs memory throughput; `LaunchStats`: waves, grid and block sizes | Distinguish low parallelism from saturation before changing scheduling. Small grids can limit attainable occupancy regardless of register count. |
 | `Occupancy`: achieved vs theoretical, register/shared-memory block limits; `LaunchStats`: registers/thread and shared bytes | Try PTXAS register choices near an occupancy boundary, or reduce Schedule stages/buffer versions. Check spilling, eligible warps and actual latency; higher occupancy can lose. |
-| `MemoryWorkloadAnalysis`: bandwidth, cache hits, local spills; `WarpStateStats`: long/short scoreboard or barrier stalls | Try Schedule coalescing, cache policy, async instruction choice or buffering; Pipeline `VectorizeLoop` or `StorageRewrite`. Check whether stalls fall without excess traffic. |
-| `SchedulerStats`: eligible/issued warps, no eligible; `ComputeWorkloadAnalysis`: IPC, SM busy and pipe utilization | Probe Schedule warp policy or Pipeline `UnrollLoop`/`HoistIfThenElse`. Cross-check register pressure and whether issue starvation actually improves. |
+| `MemoryWorkloadAnalysis`: bandwidth, cache hits, local spills; `WarpStateStats`: long/short scoreboard or barrier stalls | Try Schedule coalescing, cache policy, `layout_cost_model`, `enable_async_copy` or buffering; Pipeline `VectorizeLoop` or `StorageRewrite`. Check whether stalls fall without excess traffic. |
+| `SchedulerStats`: eligible/issued warps, no eligible; `ComputeWorkloadAnalysis`: IPC, SM busy and pipe utilization | Probe Schedule warp policy, `auto_max_step`, `auto_max_extent` or `unroll_local_access`; Pipeline `UnrollLoop`/`HoistIfThenElse`. Cross-check register pressure and whether issue starvation actually improves. |
 
 Choose **one** action, then reassess. Example alternatives, not a sequence:
 
 ```bash
 python "$wrapper" step ptxas --space '{"maxrregcount":[80,88,96,104]}' --reason 'Register-limited blocks; test a lower cap while checking spills'
-python "$wrapper" step schedule --space '{"num_stages":[2,3,4],"coalesced_width":[4,8]}' --reason 'Long scoreboard stalls; overlap global loads'
+python "$wrapper" step schedule --space '{"pipeline_stage":[[0,0,1],[0,0,2],[0,0,3]],"coalesced_width":[4,8]}' --reason 'Long scoreboard stalls; overlap global loads'
+python "$wrapper" step schedule --space '{"auto_max_step":[16,32,64],"unroll_local_access":[false,true]}' --reason 'Few eligible warps; test instruction-level parallelism'
 python "$wrapper" step pipeline --focus VectorizeLoop --focus UnrollLoop --reason 'Low issue rate after coalescing; probe loop lowering'
 ```
 

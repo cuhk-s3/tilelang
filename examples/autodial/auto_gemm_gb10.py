@@ -9,7 +9,7 @@ from pathlib import Path
 REPO_ROOT = Path(__file__).resolve().parents[2]
 SCRIPTS_DIR = REPO_ROOT / ".agents/skills/autodial-tuning/scripts"
 SOURCE_FILE = (REPO_ROOT / 'examples/gemm/example_gemm.py').resolve()
-OPERATOR = 'gemm_ncu'
+OPERATOR = 'gemm_gb10'
 ENTRYPOINT = 'main'
 PIPELINE_LENGTH = 3
 BUFFER_NAMES = ('A', 'B', 'C')
@@ -28,26 +28,30 @@ def saved_config():
     # AUTODIAL_CONFIG_START
     config = {'ptxas': {'force-load-cache': 'cg',
                'force-store-cache': None,
-               'maxrregcount': 255,
+               'maxrregcount': 192,
                'opt-level': None,
                'register-usage-level': None},
-     'schedule': {'buffer_reuse': None,
+     'schedule': {'auto_max_extent': None,
+                  'auto_max_step': None,
+                  'buffer_reuse': None,
                   'buffer_versions': None,
                   'coalesced_width': None,
+                  'enable_async_copy': None,
                   'epilogue_fusion': None,
-                  'gemm_warp_policy': 1,
+                  'gemm_warp_policy': None,
                   'hoist_invariant_load': None,
+                  'layout_cost_model': None,
                   'loop_fusion': None,
                   'loop_interchange': None,
-                  'num_stages': 3,
                   'per_buffer_cache_policy': None,
-                  'pipeline_order': [0, 1, 2],
-                  'pipeline_stage': [0, 0, 2],
-                  'prefer_instruction': 'cp_async',
+                  'pipeline_order': None,
+                  'pipeline_stage': [0, 0, 1],
+                  'prefer_instruction': 'sync',
                   'reduction_fusion': None,
                   'reuse_predicate': None,
-                  'synchronization': 'deduplicate',
-                  'tile_grouping': None}}
+                  'synchronization': None,
+                  'tile_grouping': None,
+                  'unroll_local_access': None}}
     # AUTODIAL_CONFIG_END
     return config
 

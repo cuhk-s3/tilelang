@@ -306,7 +306,7 @@ Both eager and lazy JIT functions accept `dials`. For example:
 
 ```python
 gemm_dials = {
-    "schedule": {"num_stages": 4, "coalesced_width": 8},
+    "schedule": {"coalesced_width": 8, "auto_max_step": 64, "enable_async_copy": True},
     "ptxas": {"maxrregcount": 128, "opt-level": 3},
 }
 
@@ -325,7 +325,7 @@ from examples.gemm.example_gemm import matmul
 
 original = matmul.func.orig_func
 shape = dict(M=1024, N=1024, K=1024, block_M=128, block_N=128, block_K=32)
-for config in [None, gemm_dials, {"schedule": {"num_stages": 2}}]:
+for config in [None, gemm_dials, {"schedule": {"pipeline_stage": [0, 0, 1]}}]:
     variant = tilelang.jit(dials=config)(original)
     kernel = variant.compile(**shape)
     print(config, kernel.get_profiler().do_bench(backend="event"))
@@ -334,13 +334,18 @@ for config in [None, gemm_dials, {"schedule": {"num_stages": 2}}]:
 Each wrapper snapshots the supplied options into `variant.pass_configs`.
 Changing the input dictionary later does not retune an existing wrapper. Omit
 any group or option, or use `None`, to keep the ordinary compiler behavior.
-Explicit JIT `pass_configs` take precedence over individual dials. Explicit
+For the GEMM loop above, `pipeline_stage=[0, 0, 1]` puts both copies in stage 0
+and the matrix multiply in stage 1. Omit `pipeline_stage` to use the loop's
+own `T.Pipelined` depth.
+Set `auto_max_step`, `auto_max_extent` and `unroll_local_access` directly in
+`schedule`. They map to fields of `tl.UnrollLoop`. Explicit JIT `pass_configs`
+take precedence over individual dials, including individual unroll fields. Explicit
 PTXAS flags in `compile_flags` take precedence over those settings. Equivalent
 options reuse the same cache entry regardless of dictionary order.
 
 | Group | Supported options |
 | --- | --- |
-| `schedule` | `num_stages`, `coalesced_width`, `prefer_instruction`, `gemm_warp_policy`, `pipeline_stage`, `pipeline_order`, `tile_grouping`, `synchronization`, `buffer_reuse`, `loop_interchange`, `hoist_invariant_load`, `reuse_predicate`, `epilogue_fusion`, `loop_fusion`, `reduction_fusion`, `buffer_versions`, `per_buffer_cache_policy` |
+| `schedule` | `coalesced_width`, `prefer_instruction`, `gemm_warp_policy`, `pipeline_stage`, `pipeline_order`, `tile_grouping`, `synchronization`, `buffer_reuse`, `loop_interchange`, `hoist_invariant_load`, `reuse_predicate`, `epilogue_fusion`, `loop_fusion`, `reduction_fusion`, `buffer_versions`, `per_buffer_cache_policy`, `auto_max_step`, `auto_max_extent`, `unroll_local_access`, `layout_cost_model`, `enable_async_copy` |
 | `ptxas` | `register-usage-level`, `force-load-cache`, `force-store-cache`, `opt-level`, `maxrregcount` |
 | `pipeline` | `prologue`, `tile_lowering`, `optimization`, `epilogue` — override individual pass sequences from `tilelang.get_default_pipeline()` |
 

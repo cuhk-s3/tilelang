@@ -193,10 +193,9 @@ def _loop_kernel(num_stages=0):
     return kernel
 
 
-@pytest.mark.parametrize("local_stages,override,expected", [(0, 3, 3), (2, 3, 3), (2, 0, None), (2, None, 2)])
-def test_num_stages_override(local_stages, override, expected):
+@pytest.mark.parametrize("local_stages,config,expected", [(0, {}, None), (2, {}, 2), (2, {"tl.pipeline_stage": [0]}, 1)])
+def test_pipeline_depth_from_loop_or_stage_assignment(local_stages, config, expected):
     func = _loop_kernel(local_stages)
-    config = {} if override is None else {"tl.num_stages": override}
     transformed = _apply(func, config)
     loops = {str(loop.loop_var.name): loop for loop in collect_nodes(transformed, tvm.tirx.For)}
     value = loops["k"].annotations.get("num_stages")
@@ -215,7 +214,7 @@ def test_manual_pipeline_is_preserved():
             for k in T.Pipelined(4, order=[0], stage=[0]):
                 A[k] += 1
 
-    transformed = _apply(kernel, {"tl.num_stages": 3, "tl.pipeline_stage": [0, 1], "tl.pipeline_order": [1, 0]})
+    transformed = _apply(kernel, {"tl.pipeline_stage": [0, 1], "tl.pipeline_order": [1, 0]})
     (loop,) = [loop for loop in collect_nodes(transformed, tvm.tirx.For) if str(loop.loop_var.name) == "k"]
     assert "num_stages" not in loop.annotations
     assert "tl_pipeline_stage_override" not in loop.annotations
@@ -224,13 +223,13 @@ def test_manual_pipeline_is_preserved():
     assert list(map(int, loop.annotations["tl_pipeline_stage"])) == [0]
 
 
-def _plan_pipeline(config, *, inject=False):
+def _plan_pipeline(config, *, inject=False, local_stages=3):
     @T.prim_func
     def kernel(A: T.Tensor((4, 128), T.float32), B: T.Tensor((4, 128), T.float32), C: T.Tensor((4, 128), T.float32)):
         with T.Kernel(1, threads=128):
             S = T.alloc_shared((128,), T.float32)
             U = T.alloc_shared((128,), T.float32)
-            for k in T.Pipelined(4, num_stages=3, annotations={"pragma_unroll_explicit": True}):
+            for k in T.Pipelined(4, num_stages=local_stages, annotations={"pragma_unroll_explicit": True}):
                 T.copy(A[k, 0], S)
                 T.copy(B[k, 0], U)
                 for i in T.Parallel(128):
@@ -263,7 +262,6 @@ def _plan_pipeline(config, *, inject=False):
         ({"tl.pipeline_stage": [0, 0, 1]}, [0, 0, 1], [0, 1, 2], 2),
         ({"tl.pipeline_stage": [0, 1, 2]}, [0, 1, 2], [0, 1, 2], 3),
         ({"tl.pipeline_order": [1, 0, 2]}, [0, 0, 2], [1, 0, 2], 3),
-        ({"tl.num_stages": 1, "tl.pipeline_order": [1, 0, 2]}, [0, 0, 1], [1, 0, 2], 2),
         ({"tl.pipeline_stage": [0, 0, 1], "tl.pipeline_order": [1, 0, 2]}, [0, 0, 1], [1, 0, 2], 2),
     ],
 )
@@ -296,9 +294,9 @@ def test_buffer_versions_respects_liveness(minimum, expected):
     assert int(loop.annotations["tl_pipelined_num_stages"]) == 2
 
 
-@pytest.mark.parametrize("config", [{"tl.num_stages": 0}, {"tl.pipeline_stage": [0, 0, 0]}])
-def test_single_stage_order(config):
-    loop = _plan_pipeline({**config, "tl.pipeline_order": [1, 0, 2]})
+@pytest.mark.parametrize("local_stages,config", [(0, {}), (3, {"tl.pipeline_stage": [0, 0, 0]})])
+def test_single_stage_order(local_stages, config):
+    loop = _plan_pipeline({**config, "tl.pipeline_order": [1, 0, 2]}, local_stages=local_stages)
     assert "software_pipeline_stage" not in loop.annotations
     first, second, _ = loop.body.seq
     assert any(load.buffer.name == "B" for load in collect_nodes(first, tvm.tirx.BufferLoad))
@@ -316,7 +314,7 @@ def test_pipeline_override_rejects_wrong_length_and_dependencies():
 
 def test_pipeline_survives_early_unrolling():
     mod = tvm.IRModule.from_expr(_loop_kernel().with_attr("global_symbol", "main"))
-    settings = {"tl.pipeline_stage": [0], "tl.UnrollLoop": {"auto_max_extent": 4}}
+    settings = merge_dials({"schedule": {"pipeline_stage": [0], "auto_max_extent": 4}})
     with tvm.transform.PassContext(config=settings):
         mod = tilelang.transform.MaterializeKernelLaunch()(mod)
         mod = tilelang.cuda.transform.ApplyScheduleConfig()(mod)
@@ -480,7 +478,6 @@ def test_gemm_warp_policy():
 @pytest.mark.parametrize(
     "key,value",
     [
-        ("tl.num_stages", -1),
         ("tl.coalesced_width", 0),
         ("tl.gemm_warp_policy", 3),
         ("tl.prefer_instruction", "invalid"),
